@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 
 namespace SecretSanta.Domain.Data;
 
@@ -18,7 +18,7 @@ public class Persistence
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync();
 
-        var userMembership = await dbContext.Memberships.AsNoTracking().Where(m => m.TelegramLogin == telegramLogin)
+        var userMembership = await dbContext.Memberships.AsNoTracking().Where(m => EF.Functions.Collate(m.TelegramLogin, "NOCASE") == telegramLogin)
             .ToArrayAsync();
 
         var eventUids = userMembership.Select(m => m.EventUid).ToArray();

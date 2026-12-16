@@ -183,7 +183,9 @@
             return;
         }
 
-        if (_members.Any(m => m.TelegramLogin.Equals(NewMemberLogin, StringComparison.InvariantCultureIgnoreCase)))
+        NewMemberLogin = NewMemberLogin!.Trim().TrimStart('@');
+        if (NewMemberLogin.Length == 0 || Auth.Login!.Login.Equals(NewMemberLogin, StringComparison.OrdinalIgnoreCase)
+            || _members.Any(m => m.TelegramLogin.Equals(NewMemberLogin, StringComparison.OrdinalIgnoreCase)))
         {
             _errorText = "A participant with this Telegram username already exists.";
             return;
@@ -211,13 +213,13 @@
 
         _members.Insert(0, new SecretSantaMember(LoggedInName!.Trim(), Auth.Login.Login));
         var santaEvent = SecretSantaEvent.Create(EventName!.Trim(), _members, new Metadata(metadataDocument));
+        await Persistence.SaveEvent(santaEvent);
         SantaEvents.AddEvent(santaEvent);
         Navigation.NavigateTo("/");
 
         NewMemberName = null;
         NewMemberLogin = null;
         _members.Clear();
-        await Persistence.SaveEvent(santaEvent);
     }
 
     bool Disabled => string.IsNullOrWhiteSpace(NewMemberName) || string.IsNullOrWhiteSpace(NewMemberLogin);

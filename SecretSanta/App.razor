@@ -13,6 +13,10 @@
                 @if (Auth.IsLoggedIn)
                 {
                     <CascadingValue Value="Auth.Login!">
+                        @if (Auth.IsAdmin)
+                        {
+                            <nav class="admin-nav"><NavLink href="/" Match="NavLinkMatch.All">My events</NavLink><NavLink href="/admin">Admin</NavLink></nav>
+                        }
                         <RouteView RouteData="@routeData"/>
                     </CascadingValue>
                 }

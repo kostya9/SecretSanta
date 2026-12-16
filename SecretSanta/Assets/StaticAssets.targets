@@ -1,4 +1,4 @@
-﻿<Project>
+<Project>
 
     <ItemGroup>
         <StaticAssets Include="$(MSBuildThisFileDirectory)**" Exclude="$(MSBuildThisFileDirectory)node_modules\**" />
@@ -14,7 +14,7 @@
             Inputs="$(MSBuildThisFileDirectory)package-lock.json"
             Outputs="$(BaseIntermediateOutputPath)package-lock.json">
         <Message Importance="high" Text="Restoring dependencies using 'npm'. This may take several minutes..." />
-        <Exec Command="npm install" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+        <Exec Command="npm ci" WorkingDirectory="$(MSBuildThisFileDirectory)" />
         <Copy SourceFiles="$(MSBuildThisFileDirectory)package-lock.json"
               DestinationFolder="$(BaseIntermediateOutputPath)"
               SkipUnchangedFiles="true"/>

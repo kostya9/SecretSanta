@@ -29,6 +29,7 @@ public class Startup
         services.AddScoped(provider => provider.GetRequiredService<UserState>().Auth);
         services.AddScoped(provider => provider.GetRequiredService<UserState>().SantaEvents);
         services.AddSingleton<Persistence>();
+        services.AddSingleton<BotDirectory>();
         services.AddLocalization(opt =>
         {
             opt.ResourcesPath = "Resources";
@@ -37,7 +38,7 @@ public class Startup
             opt.GetRequiredService<IStringLocalizerFactory>().Create("SecretSanta", "SecretSanta"));
         var botKey = Configuration.GetValue<string>("DOTNET_BOT_KEY") ??
                      throw new Exception("Expected bot key to be present");
-        services.AddSingleton(p => new BotWrapper(botKey, p.GetRequiredService<Persistence>(), p.GetRequiredService<ILogger<BotWrapper>>()));
+        services.AddSingleton(p => new BotWrapper(botKey, p.GetRequiredService<BotDirectory>(), p.GetRequiredService<Persistence>(), p.GetRequiredService<ILogger<BotWrapper>>()));
 
         services.AddHttpsRedirection(opt => { opt.RedirectStatusCode = 301; });
 

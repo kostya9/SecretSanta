@@ -1,0 +1,69 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using SecretSanta.Domain;
+using SecretSanta.Domain.Data;
+using SecretSanta.Domain.State;
+using System.Text.Json;
+
+static void Check(bool result) {
+    if (!result) throw new Exception("Check failed");
+}
+var services = new ServiceCollection();
+using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+connection.Open();
+services.AddDbContextFactory<SqliteDbContext>(o => o.UseSqlite(connection));
+using var provider = services.BuildServiceProvider();
+var factory = provider.GetRequiredService<IDbContextFactory<SqliteDbContext>>();
+using var db = factory.CreateDbContext();
+db.Database.Migrate();
+var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+config["SANTA_ADMIN_USERNAME"] = "test_admin";
+var directory = new BotDirectory(factory, config);
+var auth = new TelegramAuth();
+try { await directory.Read(auth); throw new Exception("Anonymous directory access"); }
+catch (UnauthorizedAccessException) {}
+Check(!await directory.AuthorizeVerifiedLogin(1, "test_admin"));
+config["SANTA_ADMIN_UNTIL"] = DateTimeOffset.UtcNow.AddHours(1).ToString("o");
+Check(!await directory.AuthorizeVerifiedLogin(2, "other"));
+Check(await directory.AuthorizeVerifiedLogin(1, "Test_Admin"));
+Check(!await directory.AuthorizeVerifiedLogin(2, "test_admin"));
+config["SANTA_ADMIN_UNTIL"] = "";
+Check(await directory.AuthorizeVerifiedLogin(1, "renamed"));
+auth.UpdateLogin(new(1), new("renamed"), true);
+await directory.Observe(1, "old", "Name", "/start");
+await directory.Observe(1, "renamed", "Name", "/stop");
+await directory.Observe(1, "renamed", "Name", "hello");
+await directory.Delivery(1, "Telegram 403");
+var user = (await directory.Read(auth)).Users.Single();
+Check(!user.Subscribed && user.FailedAt != null && user.Username == "renamed");
+await directory.Observe(1, null, "Name", "/start");
+await directory.Delivery(1, null);
+Check((await directory.Read(auth)).Users.Single() is { Subscribed: true, FailedAt: null, Username: null });
+var persistence = new Persistence(factory);
+for (int n = 2; n <= 30; n++) {
+    var members = Enumerable.Range(0,n).Select(i => new SecretSantaMember($"Name{i}", $"User{i}")).ToArray();
+    var party = SecretSantaEvent.Create("Test", members, new Metadata(JsonDocument.Parse("{}")));
+    Check(party.Opponents.All(p => p.Key != p.Value) && party.Opponents.Values.Distinct().Count() == n);
+    if (n == 3) await persistence.SaveEvent(party);
+}
+Check((await persistence.GetEventsFor("user0")).Length == 1);
+Check((await directory.Read(auth)).Members.Length == 3);
+auth.Logout();
+Check(!auth.IsAdmin);
+Console.WriteLine("Directory, authorization, migration and draw checks passed.");
+const string testToken = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi";
+using var bot = new BotWrapper(testToken, directory, persistence,
+    Microsoft.Extensions.Logging.Abstractions.NullLogger<BotWrapper>.Instance);
+JsonElement Signed(long date, bool tamper = false)
+{
+    var key = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(testToken));
+    var bytes = System.Text.Encoding.UTF8.GetBytes($"auth_date={date}\nid=123\nusername=test_admin");
+    var hash = Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(key, bytes));
+    return JsonSerializer.SerializeToElement(new { id = tamper ? 124 : 123, username = "test_admin", auth_date = date, hash });
+}
+long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+Check(bot.IsValidPayload(Signed(now)));
+Check(!bot.IsValidPayload(Signed(now, true)));
+Check(!bot.IsValidPayload(Signed(now - 600)));
+Console.WriteLine("Telegram signature and expiry checks passed.");

@@ -1,7 +1,8 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SecretSanta.Domain.Data;
+using SecretSanta.Domain.State;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
@@ -14,11 +15,13 @@ public class BotWrapper : IDisposable
     private TelegramBotClient _bot;
     private readonly CancellationTokenSource _stopCts;
     private readonly string _botKey;
+    private readonly BotDirectory _directory;
     private readonly Persistence _persistence;
     private readonly ILogger<BotWrapper> _log;
 
-    public BotWrapper(string botKey, Persistence persistence, ILogger<BotWrapper> log)
+    public BotWrapper(string botKey, BotDirectory directory, Persistence persistence, ILogger<BotWrapper> log)
     {
+        _directory = directory;
         _botKey = botKey;
         _persistence = persistence;
         _log = log;
@@ -37,7 +40,8 @@ public class BotWrapper : IDisposable
         {
             await foreach (var message in updateReceiver.WithCancellation(_stopCts.Token))
             {
-                await OnNewTelegramMessage(message);
+                try { await OnNewTelegramMessage(message); }
+                catch (Exception ex) { _log.LogError("Bot update failed: {Type}", ex.GetType().Name); }
             }
         }, _stopCts.Token);
     }
@@ -46,28 +50,18 @@ public class BotWrapper : IDisposable
     {
         var message = update.Message;
 
-        if (message is null)
+        if (message?.Chat.Type != ChatType.Private || message.From is not { IsBot: false } sender) return;
+        var command = message.Text?.Split(' ')[0];
+        await _directory.Observe(sender.Id, sender.Username, sender.FirstName, command);
+        if (command is "/start" or "/stop")
         {
-            _log.LogWarning("Message is null for @{update}", update);
-            return;
+            await Send(sender.Id, command == "/stop" ? "Announcements disabled. Use /start to resume."
+                : "Use /whoamisantafor to reveal your match. Use /stop to disable announcements.");
         }
 
-        var chatId = new ChatId(message.Chat.Id);
-        if (message.Text == "/start")
+        if (command == "/whoamisantafor")
         {
-            _bot.SendTextMessageAsync(chatId,
-                "Write /whoamisantafor to find who to buy presents for!").GetAwaiter().GetResult();
-        }
-
-        if (message.Text == "/whoamisantafor")
-        {
-            if (message.From is null)
-            {
-                _log.LogWarning("From is null for @{update}", update);
-                return;
-            }
-
-            var events = _persistence.GetEventsFor(message.From.Username).GetAwaiter().GetResult();
+            var events = await _persistence.GetEventsFor(sender.Username);
 
             var sb = new StringBuilder();
 
@@ -113,20 +107,40 @@ public class BotWrapper : IDisposable
                 sb.AppendLine("Sorry, I do not know any events for you.");
             }
 
-            await _bot.SendTextMessageAsync(chatId, sb.ToString());
-            _log.LogInformation("Sent a message to @{username}", message.Chat.Username);
+            await Send(sender.Id, sb.ToString());
         }
     }
 
-    public async Task<bool> UserExists(string login)
+    private async Task<bool> Send(long id, string text)
     {
-        var chat = await _bot.GetChatAsync(new ChatId(login));
+        string? error = null;
+        try { await _bot.SendTextMessageAsync(new ChatId(id), text); }
+        catch (Telegram.Bot.Exceptions.ApiRequestException ex) { error = $"Telegram {ex.ErrorCode}"; }
+        catch (Exception ex) { error = ex.GetType().Name; }
+        await _directory.Delivery(id, error);
+        return error == null;
+    }
 
-        return chat != null;
+    public async Task<int> Announce(TelegramAuth auth, long[] preview, string text)
+    {
+        if (text.Length is < 1 or > 3500) throw new ArgumentException(nameof(text));
+        var users = (await _directory.Read(auth)).Users;
+        int sent = 0;
+        foreach (var user in users.Where(u => u.Subscribed && preview.Contains(u.Id)))
+        {
+            if (!auth.IsAdmin) break;
+            if (await Send(user.Id, text)) sent++;
+            await Task.Delay(100);
+        }
+        return sent;
     }
 
     public bool IsValidPayload(JsonElement receivedTelegramInfo)
     {
+        if (receivedTelegramInfo.ValueKind != JsonValueKind.Object ||
+            !receivedTelegramInfo.TryGetProperty("hash", out var hash) || hash.ValueKind != JsonValueKind.String ||
+            !receivedTelegramInfo.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number ||
+            !id.TryGetInt64(out var userId) || userId <= 0) return false;
         List<string> fields = new();
 
         foreach (var prop in receivedTelegramInfo.EnumerateObject())
@@ -137,19 +151,24 @@ public class BotWrapper : IDisposable
             }
         }
 
-        fields.Sort();
+        if (!receivedTelegramInfo.TryGetProperty("auth_date", out var timestamp) || timestamp.ValueKind != JsonValueKind.Number
+            || !timestamp.TryGetInt64(out var issued)
+            || issued < DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 300
+            || issued > DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 30) return false;
+        fields.Sort(StringComparer.Ordinal);
 
         var hashedKey = SHA256.HashData(Encoding.UTF8.GetBytes(_botKey));
-        var hashAlgorithm = new HMACSHA256(hashedKey);
+        using var hashAlgorithm = new HMACSHA256(hashedKey);
 
         var joinedData = string.Join("\n", fields);
         var dataBytes = Encoding.UTF8.GetBytes(joinedData);
         var hashedFields = hashAlgorithm.ComputeHash(dataBytes);
         var hexData = BitConverter.ToString(hashedFields).Replace("-", string.Empty).ToLower();
 
-        var receivedHash = receivedTelegramInfo.GetProperty("hash").GetString();
+        var receivedHash = hash.GetString();
 
-        return receivedHash == hexData;
+        return receivedHash != null && CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(receivedHash), Encoding.UTF8.GetBytes(hexData));
     }
 
     public void Dispose()

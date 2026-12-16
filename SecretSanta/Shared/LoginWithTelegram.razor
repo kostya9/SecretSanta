@@ -1,5 +1,5 @@
 @using Microsoft.Extensions.Hosting
-@using Newtonsoft.Json.Linq
+@implements IDisposable
 @using SecretSanta.Domain
 @using SecretSanta.Domain.State
 @using SecretSanta.Interop
@@ -11,6 +11,7 @@
 @inject TelegramAuth Auth
 @inject UserSantaEvents SantaEvents
 @inject Persistence Persistence
+@inject BotDirectory Directory
 @inject BotWrapper BotWrapper
 @inject IStringLocalizer Localizer
 
@@ -34,51 +35,23 @@ else
         </div>
 
         <div style="display: flex; justify-content: center;">
-            @if(_showLoginButton)
-            {
-                <script id="login" suppress-error="BL9992" src="https://telegram.org/js/telegram-widget.js?14" data-telegram-login="secret_santa_presents_bot" data-size="large" data-onauth="onTelegramAuth(user)"></script>
-                <script suppress-error="BL9992" type="text/javascript">
-                  window.onTelegramAuth = (user) => {
-                      var ref = window.refs.updateTelegramLogin
-                      ref.invokeMethodAsync('LoginWithTelegram', user);
-                      var button = document.getElementById('telegram-login-secret_santa_presents_bot');
-                      button.parentElement.removeChild(button);
-                    }
-                </script>
-            }
+            <div id="telegram-login"></div>
         </div>
     </div>
 }
 
-
-
-
 @code {
-    private TelegramLoginInterop? _telegramLoginInterop;
-
-    string _jsUpdateLoginRefId = "updateTelegramLogin";
-
+    private DotNetObjectReference<TelegramLoginInterop>? reference;
     string? MockValue { get; set; }
-
-    bool _showLoginButton;
-
-    protected override void OnAfterRender(bool firstRender)
-    {
-        if (firstRender)
-        {
-            _showLoginButton = true;
-            StateHasChanged();
-        }
-        base.OnAfterRender(firstRender);
-    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        _telegramLoginInterop = new TelegramLoginInterop(Login);
-        await Js.InvokeVoidAsync("setupDotnetRef", DotNetObjectReference.Create(_telegramLoginInterop), _jsUpdateLoginRefId);
-
-        await base.OnAfterRenderAsync(firstRender);
+        if (!firstRender || Environment.IsDevelopment()) return;
+        reference = DotNetObjectReference.Create(new TelegramLoginInterop(Login));
+        await Js.InvokeVoidAsync("mountTelegramLogin", reference);
     }
+
+    public void Dispose() => reference?.Dispose();
 
     protected override async Task OnInitializedAsync()
     {
@@ -101,9 +74,16 @@ else
         }
 
         var id = receivedTelegramInfo.GetProperty("id").GetInt64();
-        var login = receivedTelegramInfo.GetProperty("username").GetString();
+        if (!receivedTelegramInfo.TryGetProperty("username", out var field) ||
+            field.GetString() is not { Length: > 0 } login)
+        {
+            await Js.InvokeVoidAsync("alert", "Set a Telegram username and sign in again.");
+            return;
+        }
+        var admin = await Directory.AuthorizeVerifiedLogin(id, login);
+        SantaEvents.Clear();
         await LoadEvents(login);
-        Auth.UpdateLogin(new TelegramId(id), new TelegramLogin(login));
+        Auth.UpdateLogin(new TelegramId(id), new TelegramLogin(login), admin);
     }
 
     async Task LoadEvents(string login)

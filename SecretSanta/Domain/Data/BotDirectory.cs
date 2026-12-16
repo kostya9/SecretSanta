@@ -1,0 +1,61 @@
+using Microsoft.EntityFrameworkCore;
+using SecretSanta.Domain.State;
+
+namespace SecretSanta.Domain.Data;
+
+public record BotUser(long Id, string? Username, string DisplayName, DateTime FirstSeen,
+    DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed);
+public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
+public record Dashboard(BotUser[] Users, Roster[] Members);
+
+public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfiguration config)
+{
+    public async Task Observe(long id, string? username, string name, string? command)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var now = DateTime.UtcNow;
+        var enabled = command != "/stop";
+        var change = command is "/start" or "/stop";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO telegram_users (Id,Username,DisplayName,FirstSeen,LastSeen,Subscribed)
+            VALUES ({id},{username},{name},{now},{now},{enabled})
+            ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username, DisplayName=excluded.DisplayName,
+            LastSeen=excluded.LastSeen, Subscribed=CASE WHEN {change} THEN excluded.Subscribed ELSE Subscribed END
+            """);
+    }
+
+    public async Task Delivery(long id, string? error)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        DateTime? failed = error == null ? null : DateTime.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE telegram_users SET FailedAt={failed}, Failure={error} WHERE Id={id}");
+    }
+
+    public async Task<bool> AuthorizeVerifiedLogin(long id, string username)
+    {
+        if (id <= 0) return false;
+        await using var db = await factory.CreateDbContextAsync();
+        if (DateTimeOffset.TryParse(config["SANTA_ADMIN_UNTIL"], out var until)
+            && DateTimeOffset.UtcNow < until
+            && !string.IsNullOrWhiteSpace(username)
+            && username.Equals(config["SANTA_ADMIN_USERNAME"], StringComparison.OrdinalIgnoreCase))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT OR IGNORE INTO admin_binding (Slot,TelegramId) VALUES (1,{id})");
+        }
+        return await db.Database.SqlQuery<long>(
+            $"SELECT TelegramId AS Value FROM admin_binding WHERE Slot=1 AND TelegramId={id}").AnyAsync();
+    }
+
+    public async Task<Dashboard> Read(TelegramAuth auth)
+    {
+        if (!auth.IsAdmin) throw new UnauthorizedAccessException();
+        await using var db = await factory.CreateDbContextAsync();
+        var users = await db.Database.SqlQueryRaw<BotUser>(
+            "SELECT * FROM telegram_users ORDER BY LastSeen DESC").ToArrayAsync();
+        var members = await db.Memberships.Select(m => new Roster(m.EventUid, m.Event.Name,
+            m.Event.Archived, m.TelegramLogin, m.Name)).ToArrayAsync();
+        return new(users, members);
+    }
+}

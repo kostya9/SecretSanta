@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace SecretSanta.Domain;
@@ -77,10 +77,12 @@ public class SecretSantaEvent
 
     public static SecretSantaEvent Create(string name, IList<SecretSantaMember> members, Metadata metadata)
     {
-        Random r = new();
+        if (members.Count < 2 || members.Select(m => m.TelegramLogin).Distinct(StringComparer.OrdinalIgnoreCase).Count() != members.Count)
+            throw new ArgumentException("Provide at least two distinct participants.", nameof(members));
         while (true)
         {
-            var candidateToCandidateNumber = Enumerable.Range(0, members.Count).OrderBy(i => r.Next()).ToArray();
+            var candidateToCandidateNumber = Enumerable.Range(0, members.Count).ToArray();
+            Random.Shared.Shuffle(candidateToCandidateNumber);
 
             bool successful = true;
             for (var i = 0; i < candidateToCandidateNumber.Length; i++)
