@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using SecretSanta.Domain;
@@ -25,6 +26,7 @@ public class Startup
     {
         services.AddRazorPages();
         services.AddServerSideBlazor();
+        services.AddTelegramSession();
         services.AddScoped<UserState>();
         services.AddScoped(provider => provider.GetRequiredService<UserState>().Auth);
         services.AddScoped(provider => provider.GetRequiredService<UserState>().SantaEvents);
@@ -50,6 +52,11 @@ public class Startup
         var fileName = "secretSanta.db";
         var fullPath = Path.Combine(rootFolder, subDirectory, fileName);
         Directory.CreateDirectory(Path.Combine(rootFolder, subDirectory));
+        if (!_hostEnvironment.IsDevelopment())
+        {
+            services.AddDataProtection().SetApplicationName("SecretSanta")
+                .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(rootFolder, subDirectory, "keys")));
+        }
         services.AddDbContextFactory<SqliteDbContext>(opt => opt.UseSqlite($"Data Source={fullPath};"));
     }
 
@@ -78,6 +85,8 @@ public class Startup
         app.UseStaticFiles();
 
         app.UseRouting();
+        app.UseAuthentication();
+        app.UseAuthorization();
 
         app.UseEndpoints(endpoints =>
         {
@@ -91,7 +100,8 @@ public class Startup
                 return Results.LocalRedirect(redirectUri);
             });
             
-            endpoints.MapBlazorHub();
+            endpoints.MapTelegramSession();
+            endpoints.MapBlazorHub(options => options.CloseOnAuthenticationExpiration = true);
             endpoints.MapFallbackToPage("/_Host");
         });
     }

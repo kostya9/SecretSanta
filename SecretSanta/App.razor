@@ -1,3 +1,10 @@
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using SecretSanta.Domain.Data
+@inject AuthenticationStateProvider Authentication
+@inject BotDirectory Directory
+@inject Persistence Persistence
+@inject IJSRuntime Js
 @using SecretSanta.Domain.State
 @using Microsoft.Extensions.Localization
 @inject TelegramAuth Auth
@@ -10,7 +17,11 @@
     <Router AppAssembly="@typeof(Program).Assembly">
         <Found Context="routeData">
             <div class="main-container">
-                @if (Auth.IsLoggedIn)
+                @if (loading)
+                {
+                    <p role="status">Loading…</p>
+                }
+                else if (Auth.IsLoggedIn)
                 {
                     <CascadingValue Value="Auth.Login!">
                         @if (Auth.IsAdmin)
@@ -33,9 +44,9 @@
                                 @Localizer.GetString("YouAreLoggedIn")
                                 <span class="footer-user">@@@Auth.Login.Login</span>
                                 ·
-                                <a class="link" style="cursor: pointer;" @onclick="LogOut">
+                                <button class="link" @onclick="LogOut">
                                     @Localizer.GetString("LogOut")
-                                </a>
+                                </button>
                             </p>
                         }
                         else
@@ -83,10 +94,20 @@
 
 @code
 {
-    protected override void OnInitialized()
+    bool loading = true;
+
+    protected override async Task OnInitializedAsync()
     {
+        var user = (await Authentication.GetAuthenticationStateAsync()).User;
+        if (user.Identity is { IsAuthenticated: true, Name: { } login } &&
+            long.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id))
+        {
+            foreach (var santaEvent in await Persistence.GetEventsFor(login))
+                SantaEvents.AddEvent(santaEvent);
+            Auth.UpdateLogin(new(id), new(login), await Directory.IsAdmin(id));
+        }
         Auth.AuthChanged += OnAuthChanged;
-        base.OnInitialized();
+        loading = false;
     }
 
     private void OnAuthChanged(object? sender, EventArgs args)
@@ -108,9 +129,5 @@
         Navigation.NavigateTo($"localization?culture={cultureEscaped}&redirectUri={uriEscaped}", forceLoad: true);
     }
 
-    private void LogOut()
-    {
-        Auth.Logout();
-        SantaEvents.Clear();
-    }
+    private async Task LogOut() => await Js.InvokeVoidAsync("updateSession", "/auth/logout");
 }

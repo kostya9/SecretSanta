@@ -40,6 +40,19 @@ Check(!user.Subscribed && user.FailedAt != null && user.Username == "renamed");
 await directory.Observe(1, null, "Name", "/start");
 await directory.Delivery(1, null);
 Check((await directory.Read(auth)).Users.Single() is { Subscribed: true, FailedAt: null, Username: null });
+Check(await directory.CanAnnounce(auth, 1));
+await directory.SetDeactivated(auth, 1, true);
+await directory.Observe(1, "renamed", "Name", "/start");
+Check(!await directory.CanAnnounce(auth, 1));
+Check((await directory.Read(auth)).Users.Single() is { Subscribed: true, Eligible: false, Deactivated: true });
+await directory.Observe(1, "renamed", "Name", "/stop");
+await directory.SetDeactivated(auth, 1, false);
+Check(!await directory.CanAnnounce(auth, 1));
+await directory.Observe(1, "renamed", "Name", "/start");
+Check(await directory.CanAnnounce(auth, 1));
+Check(!await directory.CanAnnounce(auth, 999));
+try { await directory.SetDeactivated(new TelegramAuth(), 1, true); throw new Exception("Unauthorized deactivation"); }
+catch (UnauthorizedAccessException) {}
 var persistence = new Persistence(factory);
 for (int n = 2; n <= 30; n++) {
     var members = Enumerable.Range(0,n).Select(i => new SecretSantaMember($"Name{i}", $"User{i}")).ToArray();
@@ -67,3 +80,4 @@ Check(bot.IsValidPayload(Signed(now)));
 Check(!bot.IsValidPayload(Signed(now, true)));
 Check(!bot.IsValidPayload(Signed(now - 600)));
 Console.WriteLine("Telegram signature and expiry checks passed.");
+await SessionChecks.Run(testToken, Signed(now), Signed(now, true));

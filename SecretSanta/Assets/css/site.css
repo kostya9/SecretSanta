@@ -561,3 +561,30 @@ h3 { font-size: 1.5rem; }
 .stats div { padding: 1rem; background: var(--color-green); color: white; border-radius: 1rem; font-size: .9rem; }
 .stats strong { display: block; font-size: 1.6rem; }
 .directory button:disabled { opacity: .55; cursor: default; }
+
+.audience-bar, .recipient {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+}
+.audience-bar { flex-wrap: wrap; margin: 1rem 0; }
+.audience-bar strong { margin-right: auto; color: var(--color-green); }
+.person {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .35rem .6rem;
+}
+.recipient input { width: 1.2rem; height: 1.2rem; flex: none; accent-color: var(--color-green); }
+.recipient small { display: block; color: var(--color-brown-medium); }
+.person-meta { grid-column: 1 / -1; }
+.recipient-state {
+    display: inline-block;
+    padding: .1rem .5rem;
+    background: var(--color-cream-dark);
+    border-radius: .4rem;
+    color: var(--color-red-dark);
+    font-weight: 700;
+    font-size: .85rem;
+}
+.message-preview { margin: 1rem 0; padding: 1rem; border-radius: .8rem; background: var(--color-cream); white-space: pre-wrap; }
+.recipient-list { max-height: 16rem; overflow-y: auto; }

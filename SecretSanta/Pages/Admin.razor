@@ -18,16 +18,22 @@ else if (data is null)
 else
 {
     <div class="directory">
-        <div class="admin-nav"><h2 class="page-title">Bot activity</h2><button class="link" @onclick="Refresh">Refresh</button></div>
+        <div class="admin-nav"><h2 class="page-title">Bot activity</h2><button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button></div>
         <div class="stats">
             <div><strong>@data.Users.Length</strong>Bot users</div>
-            <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>Active · 30d</div>
+            <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>Seen · 30d</div>
             <div><strong>@data.Users.Count(u => u.FirstSeen >= cutoff)</strong>New · 30d</div>
             <div><strong>@Events.Count(g => !g.First().Archived) / @Events.Count()</strong>Live / total</div>
         </div>
         <section class="section-box">
-            <h3 class="section-title">Private bot chats</h3>
-            <p class="text-muted">Tracking starts with the first private message after deployment. Times in UTC. Event counts match current usernames.</p>
+            <h3 class="section-title">Announcement recipients</h3>
+            <p class="text-muted">Select private bot chats for this message. Deactivation pauses future announcements until you reactivate the user.</p>
+            <div class="audience-bar">
+                <strong aria-live="polite">@Selected.Length of @EligibleCount eligible selected</strong>
+                <button class="link" disabled="@(Locked || Selected.Length == EligibleCount)" @onclick="SelectAll">Select all</button>
+                <button class="link" disabled="@(Locked || Selected.Length == 0)" @onclick="ClearAll">Clear all</button>
+            </div>
+            <p class="text-muted">Search only filters the list. Selection applies across all results.</p>
             <input class="input" placeholder="Search name, username or ID" aria-label="Search directory" @bind="search" @bind:event="oninput" />
             <div class="admin-nav">
                 <select aria-label="Sort users" @bind="sort">
@@ -36,22 +42,66 @@ else
                 </select>
                 <a class="link" download="bot-users.csv" href="@Csv">Export CSV (@Rows.Count())</a>
             </div>
-            @if (!Rows.Any()) { <p>No matching bot users.</p> }
+            @if (data.Users.Length == 0)
+            {
+                <p>To appear here, participants need to message
+                    <a class="link" href="https://t.me/secret_santa_presents_bot?start=register" target="_blank" rel="noopener">the Santa bot</a>
+                    privately. Older event rosters are listed separately below.</p>
+            }
+            else if (!Rows.Any()) { <p>No matching bot users.</p> }
             @foreach (var u in Rows)
             {
-                <div class="person">
-                    <strong>@u.DisplayName @Handle(u)</strong> · @u.Id · @Count(u) events
-                    <p>First @Stamp(u.FirstSeen) · Last @Stamp(u.LastSeen)</p>
-                    @if (!u.Subscribed) { <span>Opted out</span> }
-                    @if (u.FailedAt is DateTime failed) { <p class="text-error">Delivery failed @Stamp(failed) · @u.Failure</p> }
+                <div class="person" @key="u.Id">
+                    <label class="recipient">
+                        <input type="checkbox" disabled="@(Locked || !u.Eligible)" checked="@IsSelected(u)"
+                               @onchange="e => Toggle(u, e.Value is true)" />
+                        <span>
+                            <strong>@u.DisplayName @Handle(u)</strong>
+                            <small>@u.Id · @Count(u) events</small>
+                        </span>
+                    </label>
+                    <button class="link" disabled="@Locked" @onclick="() => ChangeState(u)">
+                        @(u.Deactivated ? "Reactivate" : "Deactivate")
+                    </button>
+                    <div class="person-meta">
+                        @if (u.Deactivated) { <span class="recipient-state">Deactivated</span> }
+                        @if (!u.Subscribed) { <span class="recipient-state">Opted out</span> }
+                        <p>First @Stamp(u.FirstSeen) · Last @Stamp(u.LastSeen) UTC</p>
+                        @if (u.FailedAt is DateTime failed) { <p class="text-error">Delivery failed @Stamp(failed) · @u.Failure</p> }
+                    </div>
                 </div>
             }
+            <p role="status">@directoryStatus</p>
             <details><summary>Registrations by month</summary>
                 @foreach (var month in data.Users.GroupBy(u => u.FirstSeen.ToString("yyyy-MM")).OrderByDescending(g => g.Key))
                 {
                     <p>@month.Key · @month.Count()</p>
                 }
             </details>
+        </section>
+        <section class="section-box">
+            <h3 class="section-title">Announcement</h3>
+            @if (preview is null)
+            {
+                <textarea class="input" rows="4" aria-label="Announcement" placeholder="Write a message…" maxlength="3500" @bind="draft" @bind:event="oninput"></textarea>
+                <button class="btn btn-secondary" disabled="@(busy || string.IsNullOrWhiteSpace(draft) || Selected.Length == 0)" @onclick="Preview">Preview for @Selected.Length</button>
+            }
+            else
+            {
+                <p class="message-preview">@draft</p>
+                <h4>Recipients (@preview.Length)</h4>
+                <ul class="recipient-list">
+                    @foreach (var recipient in preview)
+                    {
+                        <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id</li>
+                    }
+                </ul>
+                <div class="audience-bar">
+                    <button class="btn btn-primary" disabled="@busy" @onclick="Confirm">@(busy ? "Sending…" : $"Send to {preview.Length}")</button>
+                    <button class="link" disabled="@busy" @onclick="() => preview = null">Edit selection</button>
+                </div>
+            }
+            <p role="status">@status</p>
         </section>
         <section class="section-box">
             <h3 class="section-title">Events &amp; participants</h3>
@@ -67,28 +117,43 @@ else
                 </details>
             }
         </section>
-        <section class="section-box">
-            <h3 class="section-title">Announcement</h3>
-            @if (preview is null)
-            {
-                <textarea class="input" aria-label="Announcement" placeholder="Message all subscribed bot users" maxlength="3500" @bind="draft" @bind:event="oninput"></textarea>
-                <button class="btn btn-secondary" disabled="@(string.IsNullOrWhiteSpace(draft) || !data.Users.Any(u => u.Subscribed))" @onclick="Preview">Preview</button>
-            }
-            else
-            {
-                <p style="white-space:pre-wrap">@draft</p>
-                <button class="btn btn-primary" disabled="@busy" @onclick="Confirm">Confirm send to @preview.Length users</button>
-                <button class="link" disabled="@busy" @onclick="() => preview = null">Cancel</button>
-            }
-            <p role="status">@status</p>
-        </section>
     </div>
 }
 
 @code {
     Dashboard? data;
     string search = "", sort = "recent", draft = "", status = "";
-    long[]? preview;
+    BotUser[]? preview;
+    string directoryStatus = "";
+    readonly HashSet<long> excluded = new();
+    bool Locked => busy || preview != null;
+    int EligibleCount => data!.Users.Count(u => u.Eligible);
+    bool IsSelected(BotUser u) => u.Eligible && !excluded.Contains(u.Id);
+    BotUser[] Selected => data!.Users.Where(IsSelected).ToArray();
+
+    void SelectAll() => excluded.Clear();
+    void ClearAll() => excluded.UnionWith(data!.Users.Select(u => u.Id));
+    void Toggle(BotUser u, bool include)
+    {
+        if (Locked || !u.Eligible) return;
+        if (include) excluded.Remove(u.Id);
+        else excluded.Add(u.Id);
+    }
+
+    async Task ChangeState(BotUser u)
+    {
+        if (Locked) return;
+        busy = true;
+        try
+        {
+            await Directory.SetDeactivated(Auth, u.Id, !u.Deactivated);
+            await Refresh();
+            directoryStatus = u.Deactivated ? $"Reactivated {u.DisplayName}." : $"Deactivated {u.DisplayName}.";
+        }
+        catch { directoryStatus = "Could not verify the change. Refresh the list before sending."; }
+        finally { busy = false; }
+    }
+
     bool busy;
     DateTime cutoff => DateTime.UtcNow.AddDays(-30);
     IEnumerable<IGrouping<string, Roster>> Events => data!.Members.GroupBy(m => m.EventId).OrderBy(g => g.First().Archived);
@@ -111,23 +176,24 @@ else
     }
     static string Cell(string value) => "\"" + "'" + value.Replace("\"", "\"\"") + "\"";
     string Csv => "data:text/csv;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(
-        "Telegram ID,Name,Username,First seen UTC,Last active UTC,Events,Subscribed\r\n" +
-        string.Join("\r\n", Rows.Select(u => $"{u.Id},{Cell(u.DisplayName)},{Cell(u.Username ?? "")},{Stamp(u.FirstSeen)},{Stamp(u.LastSeen)},{Count(u)},{u.Subscribed}"))));
+        "Telegram ID,Name,Username,First seen UTC,Last active UTC,Events,Subscribed,Deactivated\r\n" +
+        string.Join("\r\n", Rows.Select(u => $"{u.Id},{Cell(u.DisplayName)},{Cell(u.Username ?? "")},{Stamp(u.FirstSeen)},{Stamp(u.LastSeen)},{Count(u)},{u.Subscribed},{u.Deactivated}"))));
     protected override Task OnInitializedAsync() => Refresh();
     async Task Refresh() {
         if (Auth.IsAdmin) data = await Directory.Read(Auth);
     }
     void Preview() {
         status = "";
-        preview = data!.Users.Where(u => u.Subscribed).Select(u => u.Id).ToArray();
+        if (!Locked && !string.IsNullOrWhiteSpace(draft) && Selected.Length > 0) preview = Selected;
     }
     async Task Confirm() {
         if (busy || preview is null || !Auth.IsAdmin) return;
         busy = true;
         try {
-            var sent = await Bot.Announce(Auth, preview, draft);
+            var sent = await Bot.Announce(Auth, preview.Select(u => u.Id).ToArray(), draft);
             status = $"Delivered {sent} of {preview.Length}.";
             draft = "";
+            SelectAll();
             await Refresh();
         }
         catch { status = "Sending interrupted. Some users may have received the message."; }

@@ -1,9 +1,5 @@
 @using Microsoft.Extensions.Hosting
-@implements IDisposable
-@using SecretSanta.Domain
 @using SecretSanta.Domain.State
-@using SecretSanta.Interop
-@using System.Text.Json
 @using Microsoft.Extensions.Localization
 @using SecretSanta.Domain.Data
 @inject IHostEnvironment Environment
@@ -11,8 +7,6 @@
 @inject TelegramAuth Auth
 @inject UserSantaEvents SantaEvents
 @inject Persistence Persistence
-@inject BotDirectory Directory
-@inject BotWrapper BotWrapper
 @inject IStringLocalizer Localizer
 
 @if (Environment.IsDevelopment())
@@ -41,17 +35,13 @@ else
 }
 
 @code {
-    private DotNetObjectReference<TelegramLoginInterop>? reference;
     string? MockValue { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || Environment.IsDevelopment()) return;
-        reference = DotNetObjectReference.Create(new TelegramLoginInterop(Login));
-        await Js.InvokeVoidAsync("mountTelegramLogin", reference);
+        if (firstRender && !Environment.IsDevelopment())
+            await Js.InvokeVoidAsync("mountTelegramLogin");
     }
-
-    public void Dispose() => reference?.Dispose();
 
     protected override async Task OnInitializedAsync()
     {
@@ -62,28 +52,6 @@ else
         }
 
         await base.OnInitializedAsync();
-    }
-
-    private async Task Login(JsonElement receivedTelegramInfo)
-    {
-        var isValid = BotWrapper.IsValidPayload(receivedTelegramInfo);
-        if (!isValid)
-        {
-            await Js.InvokeVoidAsync("alert", "Telegram payload is not valid");
-            return;
-        }
-
-        var id = receivedTelegramInfo.GetProperty("id").GetInt64();
-        if (!receivedTelegramInfo.TryGetProperty("username", out var field) ||
-            field.GetString() is not { Length: > 0 } login)
-        {
-            await Js.InvokeVoidAsync("alert", "Set a Telegram username and sign in again.");
-            return;
-        }
-        var admin = await Directory.AuthorizeVerifiedLogin(id, login);
-        SantaEvents.Clear();
-        await LoadEvents(login);
-        Auth.UpdateLogin(new TelegramId(id), new TelegramLogin(login), admin);
     }
 
     async Task LoadEvents(string login)

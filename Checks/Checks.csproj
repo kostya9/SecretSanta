@@ -4,5 +4,8 @@
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../SecretSanta/SecretSanta.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SecretSanta/SecretSanta.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+  </ItemGroup>
 </Project>

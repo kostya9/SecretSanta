@@ -4,7 +4,10 @@ using SecretSanta.Domain.State;
 namespace SecretSanta.Domain.Data;
 
 public record BotUser(long Id, string? Username, string DisplayName, DateTime FirstSeen,
-    DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed);
+    DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed, bool Deactivated)
+{
+    public bool Eligible => Subscribed && !Deactivated;
+}
 public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
 public record Dashboard(BotUser[] Users, Roster[] Members);
 
@@ -44,8 +47,30 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT OR IGNORE INTO admin_binding (Slot,TelegramId) VALUES (1,{id})");
         }
+        return await IsAdmin(id);
+    }
+
+    public async Task<bool> IsAdmin(long id)
+    {
+        await using var db = await factory.CreateDbContextAsync();
         return await db.Database.SqlQuery<long>(
             $"SELECT TelegramId AS Value FROM admin_binding WHERE Slot=1 AND TelegramId={id}").AnyAsync();
+    }
+
+    public async Task SetDeactivated(TelegramAuth auth, long id, bool deactivated)
+    {
+        if (!auth.IsAdmin) throw new UnauthorizedAccessException();
+        await using var db = await factory.CreateDbContextAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE telegram_users SET Deactivated={deactivated} WHERE Id={id}");
+    }
+
+    public async Task<bool> CanAnnounce(TelegramAuth auth, long id)
+    {
+        if (!auth.IsAdmin) throw new UnauthorizedAccessException();
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Database.SqlQuery<long>(
+            $"SELECT Id AS Value FROM telegram_users WHERE Id={id} AND Subscribed=1 AND Deactivated=0").AnyAsync();
     }
 
     public async Task<Dashboard> Read(TelegramAuth auth)

@@ -123,13 +123,15 @@ public class BotWrapper : IDisposable
 
     public async Task<int> Announce(TelegramAuth auth, long[] preview, string text)
     {
-        if (text.Length is < 1 or > 3500) throw new ArgumentException(nameof(text));
-        var users = (await _directory.Read(auth)).Users;
+        if (!auth.IsAdmin) throw new UnauthorizedAccessException();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 3500) throw new ArgumentException(nameof(text));
         int sent = 0;
-        foreach (var user in users.Where(u => u.Subscribed && preview.Contains(u.Id)))
+        foreach (var id in preview.Distinct())
         {
             if (!auth.IsAdmin) break;
-            if (await Send(user.Id, text)) sent++;
+            // Someone may have opted out or been deactivated since the preview.
+            if (!await _directory.CanAnnounce(auth, id)) continue;
+            if (await Send(id, text)) sent++;
             await Task.Delay(100);
         }
         return sent;
