@@ -9,30 +9,31 @@
 @inject Persistence Persistence
 @inject IStringLocalizer Localizer
 
-@if (Environment.IsDevelopment())
-{
-    <div class="section-box animate-in" style="text-align: center;">
-        <h3 class="section-title">Development Login</h3>
-        <div style="display: flex; flex-direction: column; gap: 0.75rem; align-items: center;">
-            <input class="input" style="max-width: 280px;" @bind="MockValue" placeholder="Telegram username">
-            <Button OnClick="MockLogin">Log In</Button>
-        </div>
+<section class="welcome">
+    <img class="village" src="img/village.svg" alt="" />
+    <div class="content centered">
+        <img class="helper" src="img/santa.svg" alt="" />
+        <h1>@Localizer["Welcome"]</h1>
+        @if (Environment.IsDevelopment())
+        {
+            <label>Telegram username<input class="input" @bind="MockValue" /></label>
+            <Button OnClick="MockLogin">Development login</Button>
+        }
+        else
+        {
+            <p>@Localizer["SignInHint"]</p>
+            <div id="telegram-login" aria-label="@Localizer["LoginWithTelegram"]"></div>
+            <p id="login-error" role="alert" hidden>@Localizer["WidgetError"]</p>
+            <details class="help">
+                <summary>@Localizer["LoginHelp"]</summary>
+                <p>@Localizer["TryTelegramBot"]</p>
+                <a class="link" target="_blank" rel="noopener" href="https://t.me/secret_santa_presents_bot">
+                    @@secret_santa_presents_bot
+                </a>
+            </details>
+        }
     </div>
-}
-else
-{
-    <div class="section-box animate-in" style="text-align: center;">
-        <div style="margin-bottom: 1.5rem;">
-            <div style="font-size: 3rem; margin-bottom: 0.5rem;">🎅</div>
-            <h3 class="section-title" style="margin-bottom: 0.5rem;">@Localizer.GetString("LoginWithTelegram")</h3>
-            <p class="text-muted">Sign in to create or join Secret Santa events</p>
-        </div>
-
-        <div style="display: flex; justify-content: center;">
-            <div id="telegram-login"></div>
-        </div>
-    </div>
-}
+</section>
 
 @code {
     string? MockValue { get; set; }
@@ -47,7 +48,7 @@ else
     {
         if (Environment.IsDevelopment())
         {
-            MockValue = "burningleg";
+            MockValue = "village_demo";
             await MockLogin();
         }
 

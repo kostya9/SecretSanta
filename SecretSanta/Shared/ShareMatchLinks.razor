@@ -5,7 +5,7 @@
 @inject ILogger<ShareMatchLinks> Logger
 @implements IDisposable
 
-<div class="match-links">
+<div class="match-links @(choosing ? "inset" : "")">
     @if (Archived)
     {
         <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
@@ -13,70 +13,71 @@
     <p role="status">@(loadError ?? status)</p>
     @if (!choosing)
     {
-        <Button Variant="ButtonVariant.Secondary" OnClick="Open" Disabled="busy">Send match links via Telegram</Button>
-        <p class="text-muted">Review recipients before sending.</p>
-        <div class="audience-bar">
-            <h4>Match status</h4>
+        <button class="action" @ref="opener" @onclick="Open" disabled="@busy" title="Send match links via Telegram after preview">
+            <Icon Name="plane" /><span>Share via Telegram</span><Icon Name="next" />
+        </button>
+        <details class="delivery">
+            <summary>Match status · @contacts.Count(c => c.ViewedAt != null) of @contacts.Length viewed</summary>
             <button type="button" class="link" disabled="@busy" @onclick="Refresh">Refresh</button>
-        </div>
-        @if (contacts.Length > 0)
-        {
-            <p class="match-progress" aria-live="polite">
-                <strong>@contacts.Count(c => c.ViewedAt != null) of @contacts.Length viewed</strong>
-                <span>@contacts.Count(c => c.AttemptedAt != null && c.Failure == null) sent · @contacts.Count(c => c.Failure != null) failed</span>
-            </p>
-            <ul class="match-status-list">
-                @foreach (var person in contacts)
-                {
-                    <li @key="person.Login">
-                        <div>
-                            <strong>@person.Name</strong> @@@person.Login
-                            @if (person.ViewedAt is { } viewed)
+            @if (contacts.Length > 0)
+            {
+                <p class="match-progress" aria-live="polite">
+                    <strong>Telegram</strong>
+                    <span>@contacts.Count(c => c.AttemptedAt != null && c.Failure == null) sent · @contacts.Count(c => c.Failure != null) failed</span>
+                </p>
+                <ul class="match-status-list" tabindex="0" aria-label="Match status by participant">
+                    @foreach (var person in contacts)
+                    {
+                        <li @key="person.Login">
+                            <div>
+                                <strong>@person.Name</strong> @@@person.Login
+                                @if (person.ViewedAt is { } viewed)
+                                {
+                                    <p><span class="match-state viewed">Match viewed</span> @Stamp(viewed)</p>
+                                }
+                                @if (person.AttemptedAt is { } attempt)
+                                {
+                                    <p>
+                                        @if (person.Failure != null)
+                                        {
+                                            <span class="match-state failed">Failed</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="match-state sent">Sent</span>
+                                        }
+                                        @Stamp(attempt)
+                                    </p>
+                                    @if (person.Failure != null) { <p>@person.Failure</p> }
+                                }
+                                else
+                                {
+                                    <p><span class="match-state">Not sent</span></p>
+                                }
+                                @if (!person.Eligible)
+                                {
+                                    <p>@(person.Id == null ? "No matching chat" : "Opted out or deactivated")</p>
+                                }
+                                else if (person.AttemptedAt != null && person.TargetId != person.Id)
+                                {
+                                    <p>Account changed. Check the username before sending again.</p>
+                                }
+                            </div>
+                            @if (person.CanRetry)
                             {
-                                <p><span class="match-state viewed">Match viewed</span> @Stamp(viewed)</p>
+                                <button type="button" class="link" disabled="@busy" aria-label="Retry for @person.Name"
+                                        @onclick="() => Retry(person)">Retry</button>
                             }
-                            @if (person.AttemptedAt is { } attempt)
-                            {
-                                <p>
-                                    @if (person.Failure != null)
-                                    {
-                                        <span class="match-state failed">Failed</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="match-state sent">Sent</span>
-                                    }
-                                    @Stamp(attempt)
-                                </p>
-                                @if (person.Failure != null) { <p>@person.Failure</p> }
-                            }
-                            else
-                            {
-                                <p><span class="match-state">Not sent</span></p>
-                            }
-                            @if (!person.Eligible)
-                            {
-                                <p>@(person.Id == null ? "No matching chat" : "Opted out or deactivated")</p>
-                            }
-                            else if (person.AttemptedAt != null && person.TargetId != person.Id)
-                            {
-                                <p>Account changed. Check the username before sending again.</p>
-                            }
-                        </div>
-                        @if (person.CanRetry)
-                        {
-                            <button type="button" class="link" disabled="@busy" aria-label="Retry for @person.Name"
-                                    @onclick="() => Retry(person)">Retry</button>
-                        }
-                    </li>
-                }
-            </ul>
-            <p class="text-muted">Sent means Telegram accepted the message. Match viewed records the first time the match card appeared on the website. Earlier activity is unavailable.</p>
-        }
+                        </li>
+                    }
+                </ul>
+                <p class="text-muted">Sent means Telegram accepted the message. Match viewed records the first time the match card appeared on the website. Earlier activity is unavailable.</p>
+            }
+        </details>
     }
     else if (preview is null)
     {
-        <h4>Who should get the link?</h4>
+        <h3 tabindex="-1" @ref="heading">Who should get the link?</h3>
         <div class="audience-bar">
             <strong aria-live="polite">@selected.Count of @contacts.Length participants selected</strong>
             <button type="button" class="link" @onclick="SelectSubscribers">Select subscribers</button>
@@ -111,14 +112,14 @@
     }
     else
     {
-        <h4>@(retrying ? "Retry this private message?" : "Private Telegram message")</h4>
+        <h3 tabindex="-1" @ref="heading">@(retrying ? "Retry this private message?" : "Private Telegram message")</h3>
         @if (retrying && preview[0].Recovered)
         {
             <p class="text-muted">Recovered account. Verify the username before retrying.</p>
         }
         <p class="message-preview">@MatchLinks.Message(Uid, Archived)</p>
         <strong>Recipients (@preview.Length)</strong>
-        <ul class="recipient-list">
+        <ul class="recipient-list" tabindex="0" aria-label="Selected participants">
             @foreach (var person in preview)
             {
                 <li>@person.Name · @@@person.Login @(person.Recovered ? "· Recovered" : "")
@@ -133,7 +134,7 @@
             }
             else
             {
-                <button type="button" class="link" disabled="@busy" @onclick="() => preview = null">Edit selection</button>
+                <button type="button" class="link" disabled="@busy" @onclick="() => { preview = null; focus = true; }">Edit selection</button>
             }
             <Button OnClick="Confirm" Disabled="busy">@(busy ? "Sending…" : $"Confirm and send to {preview.Length}")</Button>
         </div>
@@ -146,6 +147,16 @@
     private MatchContact[] contacts = [];
     private MatchContact[]? preview;
     private readonly HashSet<MatchContact> selected = [];
+    private ElementReference heading, opener;
+    private bool focus;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        if (choosing) await heading.FocusAsync();
+        else await opener.FocusAsync();
+    }
+
     private string? status, loadError;
     private bool busy, choosing, retrying;
     private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(20));
@@ -179,6 +190,7 @@
         if (contacts.Length == 0) return;
         SelectSubscribers();
         choosing = true;
+        focus = true;
     }
 
     private async Task Refresh()
@@ -214,12 +226,15 @@
 
     private void Review()
     {
-        if (selected.Count > 0 && preview == null) preview = selected.ToArray();
+        if (selected.Count == 0 || preview != null) return;
+        preview = selected.ToArray();
+        focus = true;
     }
 
     private void Close()
     {
         choosing = retrying = false;
+        focus = true;
         preview = null;
         selected.Clear();
     }
@@ -230,6 +245,7 @@
         status = null;
         choosing = retrying = true;
         preview = [person];
+        focus = true;
     }
 
     private async Task Confirm()

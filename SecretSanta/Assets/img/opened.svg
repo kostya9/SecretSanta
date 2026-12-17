@@ -1,0 +1,10 @@
+<svg aria-hidden="true" class="seal" viewBox="0 0 174 138" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+<path fill="#b48b45" transform="translate(19 34) scale(1)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<path fill="#b48b45" transform="translate(146 16) scale(0.86)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<path fill="#b48b45" transform="translate(163 99) scale(0.66)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<path fill="#e1ca9c" stroke="#b3a078" d="M26 54 83 9Q87 6 91 9l57 45v72H26Z"/>
+<rect x="36" y="32" rx="5" width="102" height="79" stroke="#d5bd95" fill="#fff9ea"/>
+<path d="m87 72-16-15q-7-13 5-14 7 0 11 8 4-8 11-8 12 1 5 14Z" fill="#b2392b"/>
+<path d="M26 54 87 93 148 54v72H26Z" fill="#f3e7c8" stroke="#b99965"/>
+<path d="m26 126 61-46 61 46Z" fill="#ead9b6" stroke="#b99965"/>
+</svg>

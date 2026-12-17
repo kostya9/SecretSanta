@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 258 219" fill="none">
+  <defs>
+    <pattern id="embroidery" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path fill="#fff3cf" d="M0 0h12v12H0z"/>
+      <path stroke="#c21c24" stroke-width="2" d="M1 6 6 1l5 5-5 5z"/>
+      <path fill="#42271d" d="M5 5h2v2H5zM0 0h2v2H0zm10 10h2v2h-2z"/>
+    </pattern>
+    <path id="spark" d="M0-8Q1-1 6 0 1 1 0 8-1 1-6 0-1-1 0-8" fill="#e7981f"/>
+  </defs>
+  <ellipse cx="138" cy="205" rx="77" ry="6" fill="#935916" opacity=".14"/>
+  <use href="#spark" x="35" y="60"/><use href="#spark" x="179" y="23"/>
+  <use href="#spark" x="237" y="109"/><use href="#spark" x="98" y="190"/>
+  <g stroke="#49241c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <!-- A sack of presents -->
+    <path d="M91 74Q45 70 39 104c-7 39 40 52 72 29L122 94Z" fill="#147055"/>
+    <path d="M86 77Q50 87 48 116M55 119q3 13 22 14" stroke="#50a37a" stroke-width="4"/>
+    <path d="m77 81-17-8 5-9-5-8q16-5 25 14l5 9Z" fill="#197859"/>
+    <path d="M80 69 74 81l10 5 6-14z" fill="#ffc63e"/>
+    <path d="M81 77q-15 14-2 35m0-35q-23 5-24 24" stroke="#f5c54c"/>
+    <!-- Blue trousers tucked into the back boot -->
+    <path d="M110 125q20 4 41-8l28 29-15 26q-29 18-47-12l-19-2z" fill="#235c98"/>
+    <path d="M138 149q1 10 14 12m-13-24 12 11" stroke="#599cce" stroke-width="4"/>
+    <g transform="rotate(-23 176 165)">
+      <path d="m152 162 17 23q3 9 15 5l36-11q9-10-5-15-12-3-24 6l-16-24Z" fill="#c02026"/>
+      <path d="M167 185q18 0 54-15l2 8q-9 6-44 14-10 2-12-7Z" fill="#3e2924"/>
+      <path d="m147 157 25-14 6 9-25 14Z" fill="#ffedc5"/>
+      <path d="m178 165 4 6" stroke="#ff8051"/>
+    </g>
+    <!-- Golden Christmas star on a staff -->
+    <path d="m201 57 14 103" stroke-width="7"/><path d="m201 57 14 103" stroke="#df9636" stroke-width="3"/>
+    <g transform="translate(201 55) rotate(6)">
+      <path d="m0-32 7 17 15-8-6 16 18 7-18 7 7 16-16-7-7 18-7-18-16 7 7-16-17-7 17-7-7-16 16 8Z" fill="#ffd351"/>
+      <path d="m0-20 5 15 15 5L5 5 0 20-5 5-20 0l15-5Z" fill="#ed6926" stroke="none"/>
+      <circle r="8" fill="#b52028" stroke="#fff1a0" stroke-width="3"/>
+    </g>
+    <!-- Embroidered shirt, vest and sash -->
+    <path d="M141 91q19 19 47-1l9 17q-20 30-49 19Z" fill="#ffedcf"/>
+    <path d="m175 98 10-7 10 19-10 7Z" fill="url(#embroidery)" stroke-width="1.8"/>
+    <path d="M191 106q14 9 23-1 12-17-7-18-9-8-18 8Z" fill="#ce2228"/>
+    <path d="M200 93q-9-2-5 6" stroke="#761b16"/>
+    <path d="M107 83Q84 84 77 112l20 17 9-16-5 23q27 10 63-9-4-33-20-43Z" fill="#fff4d5"/>
+    <path d="m88 92 17 16-8 13-17-15Z" fill="url(#embroidery)" stroke-width="1.8"/>
+    <path d="m108 86-17 48 29 5 1-45 14-1 7 43 26-8q-7-36-23-43Z" fill="#176047"/>
+    <path d="m114 97-4 35m36-37 8 32" stroke="#ffcc5d" stroke-width="3"/>
+    <path d="m119 101 15-1 5 33-20 4Z" fill="url(#embroidery)" stroke-width="1.3"/>
+    <path d="M105 129q32 6 56-10l3 11q-34 20-61 9Z" fill="#ce2128"/>
+    <path d="M159 123q18 6 36 0l-4 8 7 5q-24 9-39-7Z" fill="#e93328"/>
+    <path d="M87 96Q99 86 86 75q-14-8-18 5-1 10 8 17Z" fill="#dc3128"/>
+    <path d="M89 88q0-8-8-7" stroke="#972022"/>
+    <!-- A sweeping white beard and Cossack moustache -->
+    <path d="M93 44c-32-2-26 34-6 36q-3 22 20 20-1 13 14 17 25-6 27-25 22-6 14-33-1-19-31-25Z" fill="#fffae7"/>
+    <path d="M88 54q-12-3-7 11 2 7 11 5 4 16 32 16t30-25l-4-19-51-10Z" fill="#f7b076"/>
+    <path d="M104 59q3-6 10 0" stroke-width="3.5"/>
+    <ellipse cx="140" cy="57" rx="2.5" ry="4.7" fill="#362218" stroke="none"/>
+    <path d="M99 53q8-8 16-2m20-2q5-6 11-1" stroke="#fff8e7" stroke-width="5"/>
+    <path d="M103 67h6m32-2h6" stroke="#e46542" stroke-width="5"/>
+    <path d="M109 75q18 27 30-3z" fill="#7c2020"/>
+    <path d="M120 84q5 3 9-1" stroke="#f98565"/>
+    <path d="M126 67q-11-5-20 5-8 9-16-1 1 25 36 6 22 12 33-1l-1-11q-4 12-16 4-9-7-16-2Z" fill="#fffbee" stroke-width="2.1"/>
+    <ellipse cx="126" cy="65" rx="10" ry="7" fill="#ed7653" stroke-width="2.2"/>
+    <path d="M122 63q2-2 5-1" stroke="#ffe2ac" stroke-width="2"/>
+    <!-- Fur-trimmed red cap -->
+    <path d="M74 43Q59 26 74 19q9-6 21-6 41-21 58 22l-62 8-4-12Z" fill="#ce2029"/>
+    <path d="M86 32q4-16 17-17m11-1q14-3 23 7" stroke="#fa5a3e" stroke-width="4"/>
+    <path d="M87 41q-4-7 6-10 0-7 12-4 5-6 14-2 6-6 14 0 10-2 14 3 10-2 12 8 7 12-8 13-34-16-59 4-9 1-5-12Z" fill="#fff6df"/>
+    <path d="M65 32q10-6 14 5 7 4 0 12-5 9-14 3-11-2-6-11-2-8 6-9Z" fill="#fff6df"/>
+    <!-- A spark-trailing boot -->
+    <path d="M128 140q-28-36-53-6-6 20 12 29l29 2q18-10 12-25Z" fill="#2768a8"/>
+    <path d="M111 136q-9-8-19-5" stroke="#5c9ed5" stroke-width="4"/>
+    <path d="M72 165Q43 207 6 167q18 5 26-6-25-6-28-27 15 13 29 7-17-14-11-32 14 23 35 18Z" stroke="none" fill="#ed4f1c"/>
+    <path d="M65 163Q46 192 24 173q16 0 18-18-18-1-24-10 14 4 26-4l-10-12 30 11Z" stroke="none" fill="#ffb62e"/>
+    <path d="m92 134-16 36q-8 9-22-1L30 148q-7-15 10-20 13 0 17 12l18-17Z" fill="#dd2327"/>
+    <path d="M31 138q13 20 47 30l-6 10q-27-7-44-30Z" fill="#483029"/>
+    <path d="m68 126 7-11 26 17-7 12Z" fill="#fff1ce"/>
+    <path d="M39 134q7-2 12 6" stroke="#ff9271"/>
+    <path d="m69 139 1 7 7 2-7 3-2 6-3-7-6-2 7-3Z" fill="#ffd154" stroke="none"/>
+  </g>
+  <use href="#spark" x="53" y="187"/>
+</svg>

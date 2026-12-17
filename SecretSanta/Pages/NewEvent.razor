@@ -11,203 +11,187 @@
 @inject BotDirectory Directory
 @inject TelegramAuth Auth
 
-<div class="animate-in">
-    <h2 class="page-title">Create New Event</h2>
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 
-    <!-- Event Details -->
-    <div class="section-box" style="margin-bottom: 1.5rem;">
-        <h3 class="section-title">Event Details</h3>
-
-        <div style="display: flex; flex-direction: column; gap: 1rem;">
-            <div>
-                <label class="form-label">Event Name</label>
-                <input type="text"
-                       class="input"
-                       @bind-value="EventName"
-                       @bind-value:event="oninput"
-                       placeholder="e.g., Family Christmas"/>
-            </div>
-
-            <div>
-                <label class="form-label">Your Display Name</label>
-                <input type="text"
-                       class="input"
-                       @bind-value="LoggedInName"
-                       @bind-value:event="oninput"
-                       placeholder="How others will see you"/>
-            </div>
-        </div>
-    </div>
-
-    <!-- Participants -->
-    <div class="section-box" style="margin-bottom: 1.5rem;">
-        <h3 class="section-title">Participants</h3>
-
-        @if (Auth.IsAdmin && PastEvents.Any())
+<section class="content wizard">
+    @if (step == 1)
+    {
+        <a class="back" href="/"><Icon Name="back" /> @T["MyEvents"]</a>
+    }
+    else
+    {
+        <button class="back" disabled="@saving" @onclick="() => Go(step - 1)"><Icon Name="back" /> @T["Back"]</button>
+    }
+    <div class="steps" aria-hidden="true">
+        @for (var index = 1; index <= 3; index++)
         {
-            <div style="margin-bottom:1.5rem">
-                <label class="form-label" for="past-event">Reuse a previous guest list</label>
-                <select id="past-event" class="input" @bind="sourceEvent">
-                    <option value="">Choose an event you organized</option>
-                    @foreach (var party in PastEvents)
-                    {
-                        <option value="@party.Uid">@party.Name (@party.TelegramUsers.Count())</option>
-                    }
-                </select>
-                <div class="audience-bar">
-                    <Button Variant="ButtonVariant.Secondary" Disabled="string.IsNullOrEmpty(sourceEvent)" OnClick="CopyParticipants">Add participants</Button>
-                    <span class="text-muted">Review usernames before saving. No messages are sent.</span>
-                </div>
-                <p role="status">@copyStatus</p>
+            <span class="@(index <= step ? "filled" : "")"></span>
+        }
+    </div>
+    <h1 class="trim" tabindex="-1" @ref="heading">
+        <span class="sr-only">@T["Step"] @step / 3 · </span>
+        @T[step == 1 ? "NewEvent" : step == 2 ? "GuestList" : "Review"]
+        <img src="img/holly.svg" alt="" />
+    </h1>
+
+    <form hidden="@(step != 1)" class="stack" @onsubmit="() => Go(2)" @onsubmit:preventDefault>
+        <label>@T["EventName"]
+            <input class="input" placeholder="@T["EventExample"]" required @bind="EventName" @bind:event="oninput" />
+        </label>
+        <label>@T["DisplayName"]
+            <input class="input" required autocomplete="nickname" @bind="LoggedInName" @bind:event="oninput" />
+            <small>@@@Auth.Login!.Login</small>
+        </label>
+        <label class="check"><input type="checkbox" @bind="_enabledPrice" /> @T["SetBudget"]</label>
+        @if (_enabledPrice)
+        {
+            <div class="pair">
+                <label>@T["GiftLimit"]
+                    <input class="input" type="number" inputmode="numeric" min="1" required @bind="Price" @bind:event="oninput" />
+                </label>
+                <label>@T["Currency"]
+                    <input class="input" placeholder="UAH" required @bind="Currency" @bind:event="oninput" />
+                </label>
             </div>
         }
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem;">
-            <!-- You card -->
-            <div class="member-card member-card-highlight">
-                <span class="badge badge-you" style="margin-bottom: 0.5rem; display: inline-block;">You</span>
-                <p class="member-name">@(LoggedInName ?? "Your name")</p>
-                <span class="member-username">@@@Auth.Login!.Login</span>
-            </div>
-
-            @foreach (var member in _members)
-            {
-                <div class="member-card" style="position: relative;">
-                    <p class="member-name">@member.Name</p>
-                    <a class="member-username" target="_blank" href="https://t.me/@member.TelegramLogin">
-                        @@@member.TelegramLogin
-                    </a>
-                    <button @onclick="() => RemoveMember(member)" aria-label="Remove @member.Name"
-                            style="position: absolute; top: 0.5rem; right: 0.5rem; background: none; border: none; cursor: pointer; color: var(--color-red); font-size: 1.25rem; line-height: 1; padding: 0.25rem;">
-                        ×
-                    </button>
-                </div>
-            }
+        <div class="greeting">
+            <img class="helper" alt="" src="img/santa.svg" />
+            <p class="text-muted">@T["NoMessages"]</p>
         </div>
+        <div class="dock">
+            <button type="submit" class="btn" disabled="@(!DetailsValid)"><Icon Name="people" /> @T["ChooseGuests"]</button>
+        </div>
+    </form>
 
-        <!-- Add member form -->
-        <div class="card">
-            <h4 style="font-family: 'Nunito', sans-serif; font-size: 1rem; font-weight: 700; margin: 0 0 1rem 0;">Add Participant</h4>
-
-            @if (Auth.IsAdmin && suggestions.Length > 0)
-            {
-                <div class="guest-picker">
-                    <label class="form-label" for="guest-search">Find a previous participant or bot user</label>
-                    <input id="guest-search" class="input" type="search" autocomplete="off"
-                           placeholder="Search by name or @@username" @bind="search" @bind:event="oninput" />
+    <div hidden="@(step != 2)" class="stack">
+        @if (Auth.IsAdmin && PastEvents.Any())
+        {
+            <details>
+                <summary><Icon Name="copy" /> @T["Reuse"]</summary>
+                <div class="stack inset">
+                    <label for="past-event">@T["OwnEvents"]</label>
+                    <select id="past-event" class="input" @bind="sourceEvent">
+                        <option value="">@T["ChooseEvent"]</option>
+                        @foreach (var party in PastEvents)
+                        {
+                            <option value="@party.Uid">@party.Name (@party.TelegramUsers.Count())</option>
+                        }
+                    </select>
+                    <Button Variant="ButtonVariant.Secondary" Disabled="string.IsNullOrEmpty(sourceEvent)" OnClick="CopyParticipants">@T["AddGuests"]</Button>
+                </div>
+            </details>
+        }
+        <div role="status">@copyStatus</div>
+        @if (Auth.IsAdmin && suggestions.Length > 0)
+        {
+            <details>
+                <summary><Icon Name="people" /> @T["PastGuests"]</summary>
+                <div class="inset stack">
+                    <label for="guest-search">@T["FindGuest"]</label>
+                    <input id="guest-search" class="input" type="search" autocomplete="off" @bind="search" @bind:event="oninput" />
                     <div class="recipient-list">
                         @foreach (var guest in suggestions.Where(g => g.Matches(search)))
                         {
                             var added = HasLogin(guest.Login);
-                            <button type="button" class="guest-option" disabled="@added" @key="guest.Login"
-                                    @onclick="() => Prefill(guest)">
+                            <button type="button" class="guest-option" disabled="@added" @key="guest.Login" @onclick="() => Prefill(guest)">
                                 <span><strong>@guest.Name</strong> @@@guest.Login
-                                    <small>@(guest.Registered ? "Bot user" : guest.Recovered ? "Recovered · verify username" : "Previous event")</small>
+                                    <small>@T[guest.Registered ? "BotUser" : guest.Recovered ? "Recovered" : "PreviousEvent"]</small>
                                 </span>
-                                <span>@(added ? "Added" : "Use")</span>
+                                <span>@(added ? T["Added"] : T["Use"])</span>
                             </button>
                         }
-                        @if (!suggestions.Any(g => g.Matches(search)))
-                        {
-                            <p class="text-muted">No matches. Enter their details below.</p>
-                        }
+                        @if (!suggestions.Any(g => g.Matches(search))) { <p>@T["NoMatches"]</p> }
                     </div>
-                    <p class="text-muted">Choose a person to fill in both fields. Check their username before adding them.</p>
                 </div>
-            }
-
-            @if (_errorText != null)
-            {
-                <p class="text-error" style="margin-bottom: 1rem; padding: 0.75rem; background: rgba(197, 75, 75, 0.1); border-radius: 8px;">
-                    @_errorText
-                </p>
-            }
-
-            <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-                <div class="guest-fields">
-                    <input type="text"
-                           class="input"
-                           aria-label="Participant name"
-                           @bind-value="NewMemberName"
-                           @bind-value:event="oninput"
-                           placeholder="Name"/>
-                    <input type="text"
-                           class="input"
-                           aria-label="Telegram username"
-                           autocomplete="off"
-                           @bind="NewMemberLogin"
-                           @bind:event="oninput"
-                           placeholder="Telegram username"/>
-                </div>
-                <Button OnClick="Add" Disabled="Disabled" Variant="ButtonVariant.Secondary">Add</Button>
+            </details>
+        }
+        <form class="stack inset" @onsubmit="Add" @onsubmit:preventDefault>
+            <h2>@T["AddParticipant"]</h2>
+            <div class="guest-fields">
+                <label>@T["Name"]
+                    <input class="input" @ref="guestName" required @bind="NewMemberName" @bind:event="oninput" />
+                </label>
+                <label>@T["Username"]
+                    <input class="input" required autocapitalize="none" autocomplete="off" spellcheck="false"
+                           @bind="NewMemberLogin" @bind:event="oninput" />
+                </label>
             </div>
+            <p role="alert" class="text-error">@_errorText</p>
+            <button type="submit" class="btn btn-secondary" disabled="@Disabled"><Icon Name="create" /> @T["Add"]</button>
+        </form>
+    </div>
+
+    @if (step == 3)
+    {
+        <div class="inset stack">
+            <div class="greeting">
+                <img class="helper" alt="" src="img/santa.svg" />
+                <h2>@EventName</h2>
+            </div>
+            @if (_enabledPrice) { <p>@T["GiftLimit"] · @Price @Currency</p> }
+            <p>@T["ReviewHint"]</p>
+        </div>
+    }
+    <div hidden="@(step == 1)" class="stack">
+        <h2 aria-live="polite">@T["GuestList"] (@(_members.Count + 1))</h2>
+        <div>
+            <div class="person-row">
+                <strong>@LoggedInName · @T["You"]</strong><span>@@@Auth.Login.Login</span>
+            </div>
+            @foreach (var member in _members)
+            {
+                <div class="person-row" @key="member.TelegramLogin">
+                    <a target="_blank" rel="noopener noreferrer" href="https://t.me/@member.TelegramLogin">
+                        <strong>@member.Name</strong> <span>@@@member.TelegramLogin</span>
+                    </a>
+                    @if (step != 3)
+                    {
+                        <button class="remove" aria-label="@T["Remove"] @member.Name" @onclick="() => RemoveMember(member)">
+                            <Icon Name="close" />
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        @if (step == 2 && _members.Count == 0) { <p>@T["AddOne"]</p> }
+        @if (step == 2 && Pending) { <p>@T["Pending"]</p> }
+        @if (step == 3) { <p class="text-error" role="alert">@_errorText</p> }
+        <div class="@(step == 2 ? "dock" : "draw-confirm")">
+            @if (step == 2)
+            {
+                <button class="btn" disabled="@(!CanSave)" @onclick="() => Go(3)"><Icon Name="check" /> @T["Review"]</button>
+            }
+            else if (step == 3)
+            {
+                <button class="btn" disabled="@(saving || !CanSave)" @onclick="Save">
+                    <Icon Name="gift" /> @(saving ? T["Saving"] : T["Draw"])
+                </button>
+            }
         </div>
     </div>
-
-    <!-- Price Section -->
-    <div class="section-box" style="margin-bottom: 1.5rem;">
-        <h3 class="section-title">Gift Budget (Optional)</h3>
-
-        @if(!_enabledPrice)
-        {
-            <Button OnClick="(_) => SetPriceEnabled(true)" Variant="ButtonVariant.Secondary">
-                Set a recommended price limit
-            </Button>
-        }
-        else
-        {
-            <div style="display: flex; flex-direction: column; gap: 1rem;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                    <div>
-                        <label class="form-label">Maximum Price</label>
-                        <input type="number"
-                               min="1"
-                               class="input"
-                               @bind-value="Price"
-                               @bind-value:event="oninput"
-                               placeholder="Amount"/>
-                    </div>
-                    <div>
-                        <label class="form-label">Currency</label>
-                        <input type="text"
-                               class="input"
-                               @bind-value="Currency"
-                               @bind-value:event="oninput"
-                               placeholder="e.g., USD, EUR"/>
-                    </div>
-                </div>
-                <Button OnClick="(_) => SetPriceEnabled(false)" Variant="ButtonVariant.Secondary">
-                    Remove price limit
-                </Button>
-            </div>
-        }
-    </div>
-
-    <!-- Save -->
-    <div style="display: flex; justify-content: center;">
-        <Button Size="ButtonSize.Large" OnClick="Save" Disabled="!CanSave">Create Event</Button>
-    </div>
-
-    @if (!CanSave && (_members.Count > 0 || !string.IsNullOrWhiteSpace(EventName)))
-    {
-        <p class="text-muted" style="text-align: center; margin-top: 1rem; font-size: 0.9rem;">
-            @if (_members.Count < 1)
-            {
-                <span>Add at least one other participant to create the event.</span>
-            }
-            else if (string.IsNullOrWhiteSpace(EventName))
-            {
-                <span>Please enter an event name.</span>
-            }
-            else if (string.IsNullOrWhiteSpace(LoggedInName))
-            {
-                <span>Please enter your display name.</span>
-            }
-        </p>
-    }
-</div>
+</section>
 
 @code {
+    private int step = 1;
+    private bool saving;
+    private ElementReference heading, guestName;
+    private bool focusHeading;
+
+    private void Go(int next)
+    {
+        if (saving || (next > 1 && !DetailsValid) || (next == 3 && !CanSave)) return;
+        step = next;
+        focusHeading = true;
+        _errorText = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusHeading) return;
+        focusHeading = false;
+        await heading.FocusAsync();
+    }
+
     [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
     private GuestSuggestion[] suggestions = [];
     private string search = "";
@@ -232,11 +216,12 @@
         Auth.Login!.Login.Equals(login, StringComparison.OrdinalIgnoreCase)
         || _members.Any(m => m.TelegramLogin.Equals(login, StringComparison.OrdinalIgnoreCase));
 
-    private void Prefill(GuestSuggestion guest)
+    private async Task Prefill(GuestSuggestion guest)
     {
         if (!Auth.IsAdmin || HasLogin(guest.Login)) return;
         NewMemberLogin = guest.Login;
         NewMemberName = guest.Name;
+        await guestName.FocusAsync();
         _errorText = null;
     }
 
@@ -256,34 +241,32 @@
                 _members.Add(member with { TelegramLogin = login });
         }
         var added = _members.Count - before;
-        copyStatus = $"Added {added}. Skipped {source.TelegramUsers.Count() - added - 1} duplicate or invalid usernames.";
+        copyStatus = T["CopyResult", added, source.TelegramUsers.Count() - added - 1];
     }
     private string? _errorText;
     private bool _enabledPrice;
 
-    private void SetPriceEnabled(bool value) => _enabledPrice = value;
-
     private void RemoveMember(SecretSantaMember member) => _members.Remove(member);
 
-    private void Add()
+    private async Task Add()
     {
-        if (Disabled) return;
+        if (Disabled || step != 2) return;
 
-        if (_members.Any(m => m.Name.Equals(NewMemberName, StringComparison.InvariantCultureIgnoreCase)))
+        if (_members.Any(m => m.Name.Equals(NewMemberName!.Trim(), StringComparison.InvariantCultureIgnoreCase)))
         {
-            _errorText = "A participant with this name already exists.";
+            _errorText = T["DuplicateName"];
             return;
         }
 
         NewMemberLogin = NewMemberLogin!.Trim().TrimStart('@');
         if (!SecretSantaMember.ValidLogin(NewMemberLogin))
         {
-            _errorText = "Enter a Telegram username using letters, numbers or underscores.";
+            _errorText = T["InvalidLogin"];
             return;
         }
         if (HasLogin(NewMemberLogin))
         {
-            _errorText = "A participant with this Telegram username already exists.";
+            _errorText = T["DuplicateLogin"];
             return;
         }
 
@@ -292,45 +275,44 @@
         NewMemberName = null;
         NewMemberLogin = null;
         _errorText = null;
+        await guestName.FocusAsync();
     }
 
     private async Task Save()
     {
-        if (!CanSave) return;
+        if (!CanSave || saving || step != 3) return;
 
-        var metadataNode = JsonObject.Parse("{}")!;
+        var metadataNode = new JsonObject();
 
-        if(_enabledPrice)
+        if (_enabledPrice)
         {
             metadataNode[Metadata.MaxPriceKey] = JsonSerializer.SerializeToNode(
-                new MaxPrice(Price!.Value, Currency!));
+                new MaxPrice(Price!.Value, Currency!.Trim()));
         }
 
         var metadataDocument = JsonSerializer.SerializeToDocument(metadataNode);
-
-        _members.Insert(0, new SecretSantaMember(LoggedInName!.Trim(), Auth.Login!.Login));
-        var santaEvent = SecretSantaEvent.Create(EventName!.Trim(), _members, new Metadata(metadataDocument));
-        await Persistence.SaveEvent(santaEvent);
-        SantaEvents.AddEvent(santaEvent);
-        Navigation.NavigateTo("/");
-
-        NewMemberName = null;
-        NewMemberLogin = null;
-        _members.Clear();
-    }
-
-    bool Disabled => string.IsNullOrWhiteSpace(NewMemberName) || string.IsNullOrWhiteSpace(NewMemberLogin);
-
-    bool CanSave
-    {
-        get
+        var host = new SecretSantaMember(LoggedInName!.Trim(), Auth.Login!.Login);
+        var santaEvent = SecretSantaEvent.Create(EventName!.Trim(), [host, .. _members], new Metadata(metadataDocument));
+        saving = true;
+        try
         {
-            var isValid = _members.Count >= 1 && !string.IsNullOrWhiteSpace(EventName) && !string.IsNullOrWhiteSpace(LoggedInName);
-            if (_enabledPrice && (!Price.HasValue || Price < 1 || string.IsNullOrWhiteSpace(Currency)))
-                isValid = false;
-            return isValid;
+            await Persistence.SaveEvent(santaEvent);
         }
+        catch
+        {
+            saving = false;
+            _errorText = T["SaveError"];
+            return;
+        }
+        SantaEvents.AddEvent(santaEvent);
+        Navigation.NavigateTo($"/{santaEvent.Uid}/selected");
     }
+
+    private bool Disabled => string.IsNullOrWhiteSpace(NewMemberName) || string.IsNullOrWhiteSpace(NewMemberLogin);
+    private bool Pending => !string.IsNullOrWhiteSpace(NewMemberName) || !string.IsNullOrWhiteSpace(NewMemberLogin);
+    private bool DetailsValid => !string.IsNullOrWhiteSpace(EventName) && !string.IsNullOrWhiteSpace(LoggedInName)
+        && (!_enabledPrice || (Price is > 0 && !string.IsNullOrWhiteSpace(Currency)));
+    private bool CanSave => DetailsValid && _members.Count > 0 && !Pending;
 
     public string? NewMemberName { get; set; }
     public string? NewMemberLogin { get; set; }

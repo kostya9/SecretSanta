@@ -1,0 +1,13 @@
+<svg aria-hidden="true" class="holly" viewBox="0 0 47 23" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+<g fill="#216241">
+<path d="M23 16Q15 20 12 23Q11 16 5 16Q9 10 1 4Q11 7 14 2Q14 9 20 8Z"/>
+<path d="M23 16Q30 21 33 21Q35 14 41 15Q38 9 46 4Q34 7 32 1Q32 10 26 7Z"/>
+</g>
+<path d="m8 9 15 7L38 8" stroke="#62804c" fill="none"/>
+<g fill="#b81d28">
+<circle cx="19" cy="15" r="4"/>
+<circle cx="25" cy="17" r="4"/>
+<circle cx="24" cy="11" r="4"/>
+</g>
+<path d="M23 9h1m-7 5h1m6 2h1" stroke="#ffd3a9" stroke-linecap="round"/>
+</svg>

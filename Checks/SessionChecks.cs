@@ -107,6 +107,8 @@ static class SessionChecks
                 Assert(manual.Contains("Add Participant") && !manual.Contains("guest-search") && !manual.Contains("past-event")
                     && !manual.Contains("previous_guest") && !manual.Contains("manual_guest") && !manual.Contains("@active"));
             }
+            var inaccessible = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
+            Assert(!Regex.IsMatch(inaccessible, "<button[^>]* data-open") && !inaccessible.Contains("Past gathering") && !inaccessible.Contains("previous_guest"));
             var owned = await client.GetStringAsync($"/{other.Uid}/selected");
             Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
                 && !owned.Contains("Match status") && !owned.Contains("match-status-list"));
@@ -137,7 +139,8 @@ static class SessionChecks
         guest.UpdateLogin(new(987), new("outsider"));
         await links.RecordView(guest, party.Uid);
         var html = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
-        Assert(html.Contains("reveal-box") && !html.Contains("match-status-list"));
+        Assert(html.Contains("img/sealed.svg") && Regex.IsMatch(html, "<button[^>]* data-open") && !html.Contains("match-status-list"));
+        Assert(!html.Contains("previous_guest") && !Regex.IsMatch(html, "<section[^>]* data-open-letter") && !html.Contains("img/opened.svg"));
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
         Assert(await links.Send(admin, party.Uid, false, initial) == 0);

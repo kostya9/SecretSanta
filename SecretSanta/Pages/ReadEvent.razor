@@ -1,145 +1,142 @@
 @page "/{Uid}/selected"
-
 @using SecretSanta.Domain.Data
 @using SecretSanta.Domain.State
 @using SecretSanta.Domain
-@using System.Diagnostics.CodeAnalysis
 @inject Persistence Persistence
 @inject UserSantaEvents SantaEvents
-@inject TelegramAuth TelegramAuth
+@inject TelegramAuth Auth
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 
-<div class="animate-in">
-    <h2 class="page-title">@Name</h2>
-
-    <!-- Share Link -->
-    <div class="section-box" style="margin-bottom: 1.5rem;">
-        <h3 class="section-title">Share with Participants</h3>
-        <p class="text-muted" style="margin-bottom: 1rem;">
-            Tap to copy. Each participant signs in with Telegram to see who they’re buying for.
-        </p>
-
-        <button type="button" class="copy-box" aria-label="Copy match link" @onclick="CopyToClipboard">
-            @OpponentUrl
-        </button>
-
-        @if (_copied)
-        {
-            <p class="text-success" style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-                <span>✓</span> Copied to clipboard!
-            </p>
-        }
-
-        <div style="margin-top: 1rem;">
-            <Button OnClick="GoToOpponent">See Your Match</Button>
-        </div>
-        @if (TelegramAuth.IsAdmin && IsOwner)
-        {
-            <ShareMatchLinks @key="(Uid, Selected.Archived)" Uid="@Uid" Archived="Selected.Archived" />
-        }
-    </div>
-
-    <!-- Participants -->
-    <div class="section-box" style="margin-bottom: 1.5rem;">
-        <h3 class="section-title">Participants (@Members.Count())</h3>
-        @if (TelegramAuth.IsAdmin && IsOwner)
-        {
-            <p class="audience-bar"><NavLink class="link" href="@($"/NewEvent?from={Uri.EscapeDataString(Uid)}")">Reuse this guest list in a new event</NavLink></p>
-        }
-
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
-            @foreach (var (name, telegramLogin) in Members)
-            {
-                <div class="member-card">
-                    <p class="member-name">@name</p>
-                    <a class="member-username" target="_blank" href="https://t.me/@telegramLogin">
-                        @@@telegramLogin
-                    </a>
+@if (Selected is { } party)
+{
+    @if (party.Archived)
+    {
+        <p class="notice">@T["EventArchived"]</p>
+    }
+    <PrivateLetter Party="party" @key="(Uid, Auth.Id)" Context="openLetter">
+        <div class="welcome event-view">
+            <div class="invitation">
+                <img class="village" src="img/village.svg" alt="" />
+                <div class="content centered">
+                    <p class="postmark">@T["FromSanta"]</p>
+                    <h1>@party.Name</h1>
+                    <div class="facts">
+                        <span><Icon Name="people" /> @party.TelegramUsers.Count() @T["Guests"]</span>
+                        @if (party.Metadata.TryGetPrice(out var price))
+                        {
+                            <span><Icon Name="gift" /> @price.Value @price.Currency @T["Limit"]</span>
+                        }
+                    </div>
+                    <button class="btn" data-open @onclick="openLetter"><Icon Name="lock" /> @T["OpenLetter"]</button>
+                    <small>@T["OnlyYou"] @T["ViewNotice"]</small>
                 </div>
-            }
-        </div>
-    </div>
-
-    <!-- Price -->
-    @if(TryGetPrice(out var price))
-    {
-        <div class="section-box" style="margin-bottom: 1.5rem; display: flex; align-items: center; gap: 1rem;">
-            <span style="font-size: 2rem;">🎁</span>
-            <div>
-                <p class="text-muted" style="font-size: 0.875rem; margin: 0;">Recommended max price</p>
-                <p style="font-size: 1.25rem; font-weight: 700; margin: 0;">@price.Value @price.Currency</p>
             </div>
+            <section class="content tools">
+                <h2 class="trim">@(Owner ? T["Host"] : T["Details"]) <img src="img/holly.svg" alt="" /></h2>
+                <button class="action" @onclick="Copy">
+                    <Icon Name="copy" /> <span>@T["CopyLink"]</span><Icon Name="link" />
+                </button>
+                <div role="status">@copyStatus</div>
+                @if (manualCopy)
+                {
+                    <input readonly class="input" aria-label="@T["CopyLink"]" value="@MatchUrl" />
+                }
+                @if (Auth.IsAdmin && Owner)
+                {
+                    <ShareMatchLinks @key="(Uid, party.Archived)" Uid="@Uid" Archived="party.Archived" />
+                }
+                <details class="roster">
+                    <summary class="action">
+                        <Icon Name="people" /><span>@T["GuestList"] (@party.TelegramUsers.Count())</span>
+                        <span class="faces" aria-hidden="true">
+                            @foreach (var member in party.TelegramUsers.Take(3))
+                            {
+                                <span>@Initial(member.Name)</span>
+                            }
+                        </span>
+                        <Icon Name="down" />
+                    </summary>
+                    @if (Auth.IsAdmin && Owner)
+                    {
+                        <a class="link" href="@($"/NewEvent?from={Uri.EscapeDataString(Uid)}")">Reuse this guest list in a new event</a>
+                    }
+                    @foreach (var member in party.TelegramUsers)
+                    {
+                        <a class="person-row" href="https://t.me/@member.TelegramLogin" target="_blank" rel="noopener noreferrer">
+                            <strong>@member.Name</strong><span>@@@member.TelegramLogin</span>
+                        </a>
+                    }
+                </details>
+                @if (Owner)
+                {
+                    <details>
+                        <summary>@T["Settings"]</summary>
+                        <label class="check">
+                            <input type="checkbox" checked="@party.Archived" disabled="@archiving" @onchange="SetArchived" />
+                            @T["ArchiveEvent"]
+                        </label>
+                        <p class="text-muted">@T["ArchiveHint"]</p>
+                        <p role="status">@archiveStatus</p>
+                    </details>
+                }
+                <a class="back" href="/"><Icon Name="back" /> @T["MyEvents"]</a>
+            </section>
         </div>
-    }
-
-    <!-- Owner Controls -->
-    @if(IsOwner)
-    {
-        <div class="section-box">
-            <h3 class="section-title">Event Settings</h3>
-            <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer;">
-                <input type="checkbox"
-                       style="width: 1.25rem; height: 1.25rem; accent-color: var(--color-red);"
-                       @onchange="(args) => SetArchived(args)"
-                       checked=@Selected.Archived />
-                <span>Archive this event</span>
-            </label>
-            <p class="text-muted" style="margin-top: 0.5rem; font-size: 0.875rem;">
-                Archived events are marked as completed and moved to the bottom of your list.
-            </p>
-        </div>
-    }
-</div>
+    </PrivateLetter>
+}
+else
+{
+    <section class="content"><h1>@T["EventNotFound"]</h1><a class="btn" href="/">@T["MyEvents"]</a></section>
+}
 
 @code {
+    [Parameter] public string Uid { get; set; } = "";
+    private SecretSantaEvent? Selected;
+    private bool Owner => Selected?.IsOwner(Auth.Login!.Login) == true;
+    private string MatchUrl => Navigation.ToAbsoluteUri($"/{Uid}/WhoAmISecretSantaFor").ToString();
+    private string? copyStatus, archiveStatus;
+    private bool manualCopy, archiving;
+    private static string Initial(string name) =>
+        string.IsNullOrWhiteSpace(name) ? "★" : System.Globalization.StringInfo.GetNextTextElement(name.Trim()).ToUpperInvariant();
 
-    [Parameter]
-    public string Uid { get; set; }
-
-    private bool _copied;
-
-    private IEnumerable<SecretSantaMember> Members => Selected?.TelegramUsers ?? Array.Empty<SecretSantaMember>();
-
-    private bool IsOwner => Selected?.IsOwner(TelegramAuth.Login.Login) ?? false;
-
-    private SecretSantaEvent Selected { get; set; }
-
-    private bool TryGetPrice([NotNullWhen(true)] out MaxPrice? price)
+    protected override void OnParametersSet()
     {
-        price = null;
-        return Selected?.Metadata.TryGetPrice(out price) ?? false;
+        if (Uid == Selected?.Uid) return;
+        Selected = SantaEvents.Events.FirstOrDefault(e => e.Uid == Uid);
+        copyStatus = archiveStatus = null;
+        manualCopy = false;
+    }
+
+    private async Task Copy()
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", MatchUrl);
+            manualCopy = false;
+            copyStatus = T["Copied"];
+        }
+        catch (JSException)
+        {
+            manualCopy = true;
+            copyStatus = T["CopyManually"];
+        }
     }
 
     private async Task SetArchived(ChangeEventArgs args)
     {
-        var archived = (bool)args.Value;
-        Selected.SetArchived(archived);
-        await Persistence.SaveArchived(Selected);
-    }
-
-    protected override void OnParametersSet()
-    {
-        Selected = SantaEvents.Events.FirstOrDefault(e => e.Uid == Uid);
-        if (Selected == null)
+        if (!Owner || Selected is not { } party || archiving) return;
+        archiving = true;
+        archiveStatus = null;
+        var previous = party.Archived;
+        party.SetArchived(args.Value is true);
+        try { await Persistence.SaveArchived(party); }
+        catch
         {
-            Navigation.NavigateTo("/");
+            party.SetArchived(previous);
+            archiveStatus = T["ArchiveError"];
         }
-        base.OnParametersSet();
-    }
-
-    private string RelativeOpponentUrl => $"/{Uid}/WhoAmISecretSantaFor";
-    private string OpponentUrl => Navigation.ToAbsoluteUri(RelativeOpponentUrl).ToString();
-    private string Name => Selected?.Name ?? string.Empty;
-
-    private async Task CopyToClipboard()
-    {
-        await Js.InvokeVoidAsync("navigator.clipboard.writeText", OpponentUrl);
-        _copied = true;
-    }
-
-    private void GoToOpponent()
-    {
-        Navigation.NavigateTo(RelativeOpponentUrl);
+        finally { archiving = false; }
     }
 }

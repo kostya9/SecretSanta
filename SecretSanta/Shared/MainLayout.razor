@@ -1,17 +1,40 @@
 @inherits LayoutComponentBase
+@using SecretSanta.Domain.State
+@inject TelegramAuth Auth
+@inject NavigationManager Navigation
+@implements IDisposable
 
-<div>
-    <header class="site-header">
-        <div class="site-header-inner">
-            <img src="img/prizes.png" alt="Gifts"/>
-            <NavLink href="/">
-                <span class="site-title">Secret Santa</span>
-            </NavLink>
-            <img src="img/santa-skating.png" alt="Santa"/>
-        </div>
-    </header>
+<a href="@(currentPage + "#main")" class="skip">Skip to content</a>
+<header class="mast">
+    <div class="mast-inner">
+        <a href="/" class="brand"><img src="img/holly.svg" alt="" />Secret Santa</a>
+        @if (Auth.IsLoggedIn)
+        {
+            <nav aria-label="Account">
+                @if (Auth.IsAdmin)
+                {
+                    <NavLink href="/admin" class="admin-link"><Icon Name="admin" /> Admin</NavLink>
+                }
+                <a href="@(currentPage + "#account")" class="avatar" aria-label="Account and language settings">
+                    @Auth.Login!.Login[..1].ToUpperInvariant()
+                </a>
+            </nav>
+        }
+        else
+        {
+            <a class="locale" href="@(currentPage + "#account")">EN · УКР</a>
+        }
+    </div>
+</header>
+<main id="main" tabindex="-1">
+    @Body
+</main>
+@code {
+    private string currentPage => Navigation.Uri.Split('#')[0];
 
-    <main>
-        @Body
-    </main>
-</div>
+    protected override void OnInitialized() => Navigation.LocationChanged += PageChanged;
+
+    private void PageChanged(object? sender, LocationChangedEventArgs args) => StateHasChanged();
+
+    public void Dispose() => Navigation.LocationChanged -= PageChanged;
+}

@@ -9,7 +9,7 @@
 
 @if (!Auth.IsAdmin)
 {
-    <p class="section-box">This page is restricted to the administrator.</p>
+    <section class="content"><h1>Restricted page</h1><a class="btn" href="/">My events</a></section>
 }
 else if (data is null)
 {
@@ -17,20 +17,28 @@ else if (data is null)
 }
 else
 {
-    <div class="directory">
-        <div class="admin-nav"><h2 class="page-title">Bot activity</h2><button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button></div>
+    <div class="directory content">
+        <div class="admin-nav"><h1>Bot activity</h1><button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button></div>
+        <nav class="cluster admin-jumps" aria-label="Admin sections">
+            <a class="link" href="/admin#directory">Recipients</a>
+            <a class="link" href="/admin#announcement">Message</a>
+            <a class="link" href="/admin#history">History</a>
+            <a class="link" href="/admin#rosters">Events</a>
+        </nav>
         <div class="stats">
             <div><strong>@data.Users.Length</strong>Tracked chats</div>
             <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>Seen · 30d</div>
             <div><strong>@data.Users.Count(u => u.FirstSeen >= cutoff)</strong>New · 30d</div>
             <div><strong>@Events.Count(g => !g.First().Archived) / @Events.Count()</strong>Live / total</div>
         </div>
-        <section class="section-box">
-            <h3 class="section-title">Announcement recipients</h3>
+        <div class="admin-grid">
+        <section class="section-box" id="directory">
+            <h2 class="trim">Announcement recipients</h2>
             <p class="text-muted">Subscribers are selected by default. Choose recovered accounts individually after checking who owns each username.</p>
             <div class="audience-bar">
                 <strong aria-live="polite">@Selected.Length of @EligibleCount eligible selected</strong>
                 <button class="link" disabled="@(Locked || !people.Any(u => !u.Recovered && u.Eligible && !audience.Selected(u)))" @onclick="audience.SelectSubscribers">Select subscribers</button>
+                <a class="link" href="/admin#announcement">Review message</a>
                 <button class="link" disabled="@(Locked || Selected.Length == 0)" @onclick="ClearAll">Clear all</button>
             </div>
             @if (people.Any(u => u.Recovered))
@@ -94,8 +102,9 @@ else
                 }
             </details>
         </section>
-        <section class="section-box">
-            <h3 class="section-title">Announcement</h3>
+        <aside class="stack">
+        <section class="section-box" id="announcement">
+            <h2 class="trim">Announcement</h2>
             @if (preview is null)
             {
                 <textarea class="input" rows="4" aria-label="Announcement" placeholder="Write a message…" maxlength="3500" @bind="draft" @bind:event="oninput"></textarea>
@@ -104,12 +113,12 @@ else
             else
             {
                 <p class="message-preview">@draft</p>
-                <h4>Recipients (@preview.Length)</h4>
+                <h3>Recipients (@preview.Length)</h3>
                 @if (preview.Any(p => p.Recovered))
                 {
                     <p class="text-muted">Includes @preview.Count(p => p.Recovered) manually selected recovered accounts. Username ownership is unverified.</p>
                 }
-                <ul class="recipient-list">
+                <ul class="recipient-list" tabindex="0" aria-label="Announcement recipients">
                     @foreach (var recipient in preview)
                     {
                         <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id
@@ -124,8 +133,8 @@ else
             }
             <p role="status">@status</p>
         </section>
-        <section class="section-box">
-            <h3 class="section-title">Previous participants (@data.History.Length)</h3>
+        <section class="section-box" id="history">
+            <h2 class="trim">Previous participants (@data.History.Length)</h2>
             <p class="text-muted">Grouped by event username. Account owners can change. A lookup never subscribes anyone to announcements.</p>
             <input class="input" aria-label="Search previous participants" placeholder="Search name, username or ID" @bind="historySearch" @bind:event="oninput" />
             @foreach (var person in History)
@@ -146,8 +155,8 @@ else
             }
             @if (!History.Any()) { <p>No matching participants.</p> }
         </section>
-        <section class="section-box">
-            <h3 class="section-title">Events &amp; participants</h3>
+        <section class="section-box" id="rosters">
+            <h2 class="trim">Events &amp; participants</h2>
             <p class="text-muted">No recorded chat for @Unconfirmed distinct usernames. Older chats may predate tracking.</p>
             @foreach (var group in Events)
             {
@@ -160,6 +169,8 @@ else
                 </details>
             }
         </section>
+        </aside>
+        </div>
     </div>
 }
 

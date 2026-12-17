@@ -16,81 +16,51 @@
 <LayoutView Layout="@typeof(MainLayout)">
     <Router AppAssembly="@typeof(Program).Assembly">
         <Found Context="routeData">
-            <div class="main-container">
-                @if (loading)
-                {
-                    <p role="status">Loading…</p>
-                }
-                else if (Auth.IsLoggedIn)
-                {
-                    <CascadingValue Value="Auth.Login!">
-                        @if (Auth.IsAdmin)
-                        {
-                            <nav class="admin-nav"><NavLink href="/" Match="NavLinkMatch.All">My events</NavLink><NavLink href="/admin">Admin</NavLink></nav>
-                        }
-                        <RouteView RouteData="@routeData"/>
-                    </CascadingValue>
-                }
-                else
-                {
-                    <LoginWithTelegram/>
-                }
-
-                <footer class="site-footer">
-                    <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-                        @if (Auth.IsLoggedIn)
-                        {
-                            <p class="footer-text">
-                                @Localizer.GetString("YouAreLoggedIn")
-                                <span class="footer-user">@@@Auth.Login.Login</span>
-                                ·
-                                <button class="link" @onclick="LogOut">
-                                    @Localizer.GetString("LogOut")
-                                </button>
-                            </p>
-                        }
-                        else
-                        {
-                            <p class="footer-text">
-                                @Localizer.GetString("TryTelegramBot")
-                                <a class="link" target="_blank" href="https://t.me/secret_santa_presents_bot">
-                                    @@secret_santa_presents_bot
-                                </a>
-                            </p>
-                        }
-
-                        <p class="footer-text">
-                            @Localizer.GetString("AppIsOpenSource")
-                            <a class="link" href="https://github.com/kostya9/SecretSanta" target="_blank">GitHub</a>
-                        </p>
-
-                        <div style="display: flex; align-items: center; gap: 0.75rem; padding-top: 0.5rem;">
-                            <span class="footer-text" style="font-size: 0.75rem;">Language:</span>
-                            <button class="lang-btn" @onclick='() => SetLocalization("uk")'>
-                                <img src="img/ua-icon.png" alt="Ukrainian"/>
-                            </button>
-                            <button class="lang-btn" @onclick='() => SetLocalization("en")'>
-                                <img src="img/en-icon.png" alt="English"/>
-                            </button>
-                        </div>
-                    </div>
-                </footer>
-            </div>
+            @if (loading)
+            {
+                <p class="content" role="status">Loading…</p>
+            }
+            else if (Auth.IsLoggedIn)
+            {
+                <CascadingValue Value="Auth.Login!">
+                    <RouteView RouteData="@routeData" />
+                </CascadingValue>
+                <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+            }
+            else
+            {
+                <LoginWithTelegram />
+            }
         </Found>
         <NotFound>
-            <div class="main-container">
-                <div class="section-box" style="text-align: center; padding: 3rem 1.5rem;">
-                    <div style="font-size: 3rem; margin-bottom: 1rem;">🎄</div>
-                    <h2 class="page-title">Page Not Found</h2>
-                    <p class="text-muted">Sorry, there's nothing at this address.</p>
-                    <div style="margin-top: 1.5rem;">
-                        <NavLink href="/" class="btn btn-primary">Go Home</NavLink>
-                    </div>
-                </div>
-            </div>
+            <section class="content centered">
+                <img src="img/sealed.svg" alt="" class="letter" />
+                <h1>Lost in the snow</h1>
+                <p>We couldn’t find that page.</p>
+                <a class="btn" href="/">Go home</a>
+            </section>
         </NotFound>
     </Router>
 </LayoutView>
+
+<footer id="account" tabindex="-1">
+    @if (Auth.IsLoggedIn)
+    {
+        <div class="cluster">
+            <span>@Localizer["YouAreLoggedIn"] <b>@@@Auth.Login!.Login</b></span>
+            <button class="link" @onclick="LogOut">@Localizer["LogOut"]</button>
+        </div>
+    }
+    <div class="cluster">
+        <button class="link" lang="uk" @onclick='() => SetLocalization("uk")'>Українська</button>
+        <button class="link" lang="en" @onclick='() => SetLocalization("en")'>English</button>
+        <a class="link" href="https://github.com/kostya9/SecretSanta" target="_blank" rel="noopener">GitHub</a>
+        @if (Auth.IsLoggedIn)
+        {
+            <a class="link" href="/credits">@Localizer["PictureCredits"]</a>
+        }
+    </div>
+</footer>
 
 @code
 {
