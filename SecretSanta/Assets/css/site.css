@@ -120,8 +120,6 @@ footer .link { font-size: .88rem; }
 .postmark::before, .postmark::after { content: " ✦ "; color: var(--gold); margin: 0 .3rem; }
 .invitation .content { gap: .65rem; padding-top: 0; padding-bottom: 1rem; }
 .invitation .btn { margin-block: .35rem .12rem; }
-.letter-privacy { font-size: .9rem; color: var(--muted); }
-.letter-privacy summary { text-align: center; min-height: 44px; padding-block: .7rem; }
 .facts { font-size: .96rem; color: var(--muted); }
 .facts span { gap: .35rem; }
 .facts .icon { width: 1.12rem; }

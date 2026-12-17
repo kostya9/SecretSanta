@@ -97,7 +97,7 @@ static class SessionChecks
             Assert(ukHost.Contains("Що означають статуси?"));
             foreach (var ukPage in new[] { ukLetter, ukHost })
             {
-                CheckPrivacy(ukPage, "Приватність", "Ми зберігаємо час першого відкриття");
+                Assert(ukPage.Contains("Відкрити лист") && !ukPage.Contains("Приватність") && !ukPage.Contains("час першого відкриття"));
                 Assert(!ukPage.Contains("Час першого перегляду зберігається") && !ukPage.Contains("Поруч нікого немає"));
             }
             Assert(Regex.IsMatch(ukEvent, "<option[^>]*value=\"uk\"[^>]*selected"));
@@ -107,7 +107,7 @@ static class SessionChecks
             Assert(reused.Contains("Added 1.") && reused.Contains("Remove Guest"));
             var eventPage = await client.GetStringAsync($"/{party.Uid}/selected");
             var shortPage = await client.GetStringAsync(party.EventPath);
-            CheckPrivacy(shortPage, "Privacy", "We save the time you first open");
+            Assert(shortPage.Contains("Open my letter") && !shortPage.Contains("Privacy") && !shortPage.Contains("the time you first open"));
             Assert(shortPage.Contains("<details class=\"status-help\">") && !shortPage.Contains("Earlier activity"));
             Assert(shortPage.Contains("id=\"event-language\""));
             Assert(eventPage.Contains(party.MatchPath) && shortPage.Contains(party.MatchPath)
@@ -128,7 +128,7 @@ static class SessionChecks
                 Assert(Regex.Matches(archived, "class=\"archive-flag\"").Count == 1
                     && !archived.Contains("past draw") && !archived.Contains("history only"));
             }
-            Console.WriteLine("English and Ukrainian sign-in, collapsed privacy, status hints and archive copy passed.");
+            Console.WriteLine("English and Ukrainian sign-in, letter screens, status hints and archive copy passed.");
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
             Assert(boxes.Length == 4 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => !s.Contains("checked") && !s.Contains("disabled")) == 1
@@ -175,13 +175,6 @@ static class SessionChecks
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             folder.Delete(recursive: true);
         }
-    }
-
-    private static void CheckPrivacy(string page, string label, string notice)
-    {
-        var details = Regex.Match(page, "<details class=\"letter-privacy\">(.*?)</details>", RegexOptions.Singleline);
-        Assert(details.Success && details.Value.Contains($"<summary>{label}</summary>") && details.Value.Contains(notice)
-            && Regex.Matches(page, Regex.Escape(notice)).Count == 1);
     }
 
     private static async Task CheckWriteAccess(IServiceProvider services, HttpClient client, TelegramAuth admin,
@@ -285,7 +278,7 @@ static class SessionChecks
         var pretty = await client.GetStringAsync(party.MatchPath.ToUpperInvariant());
         foreach (var letter in new[] { html, pretty })
         {
-            CheckPrivacy(letter, "Privacy", "We save the time you first open");
+            Assert(!letter.Contains("Privacy") && !letter.Contains("the time you first open"));
             Assert(!letter.Contains("Got a moment to yourself"));
             Assert(letter.Contains("img/sealed.svg") && Regex.IsMatch(letter, "<button[^>]* data-open") && !letter.Contains("match-status-list"));
             Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<section[^>]* data-open-letter") && !letter.Contains("img/opened.svg"));
