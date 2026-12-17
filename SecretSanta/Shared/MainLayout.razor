@@ -2,6 +2,8 @@
 @using SecretSanta.Domain.State
 @inject TelegramAuth Auth
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 @implements IDisposable
 
 <a href="@(currentPage + "#main")" class="skip">Skip to content</a>
@@ -10,19 +12,30 @@
         <a href="/" class="brand"><img src="img/holly.svg" alt="" />Secret Santa</a>
         @if (Auth.IsLoggedIn)
         {
-            <nav aria-label="Account">
+            <nav aria-label="@T["Account"]">
                 @if (Auth.IsAdmin)
                 {
-                    <NavLink href="/admin" class="admin-link"><Icon Name="admin" /> Admin</NavLink>
+                    <NavLink href="/admin" class="admin-link"><Icon Name="admin" /> @T["AdminLink"]</NavLink>
                 }
-                <a href="@(currentPage + "#account")" class="avatar" aria-label="Account and language settings">
-                    @Auth.Login!.Login[..1].ToUpperInvariant()
-                </a>
+                <details class="account" @key="currentPage">
+                    <summary class="account-toggle">@T["Account"] <Icon Name="down" /></summary>
+                    <div class="account-panel">
+                        <small>@T["YouAreLoggedIn"]</small>
+                        <strong>@@@Auth.Login!.Login</strong>
+                        <div class="languages" role="group" aria-label="@T["SiteLanguage"]">
+                            <button lang="en" aria-pressed="@(Ukrainian ? "false" : "true")" @onclick='() => SetLocalization("en")'>English</button>
+                            <button lang="uk" aria-pressed="@(Ukrainian ? "true" : "false")" @onclick='() => SetLocalization("uk")'>Українська</button>
+                        </div>
+                        <button class="logout" @onclick="LogOut"><Icon Name="logout" /> @T["LogOut"]</button>
+                    </div>
+                </details>
             </nav>
         }
         else
         {
-            <a class="locale" href="@(currentPage + "#account")">EN · УКР</a>
+            <button class="locale" lang="@OtherLanguage" @onclick="() => SetLocalization(OtherLanguage)">
+                @(Ukrainian ? "English" : "Українська")
+            </button>
         }
     </div>
 </header>
@@ -31,6 +44,17 @@
 </main>
 @code {
     private string currentPage => Navigation.Uri.Split('#')[0];
+    private static bool Ukrainian => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk";
+    private static string OtherLanguage => Ukrainian ? "en" : "uk";
+
+    private void SetLocalization(string language)
+    {
+        if (language != OtherLanguage) return;
+        var returnPath = Uri.EscapeDataString(new Uri(Navigation.Uri).PathAndQuery);
+        Navigation.NavigateTo($"localization?culture={language}&redirectUri={returnPath}", forceLoad: true);
+    }
+
+    private async Task LogOut() => await Js.InvokeVoidAsync("updateSession", "/auth/logout");
 
     protected override void OnInitialized() => Navigation.LocationChanged += PageChanged;
 
