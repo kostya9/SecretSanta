@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject UserSantaEvents SantaEvents
 @inject Persistence Persistence
+@inject BotDirectory Directory
 @inject TelegramAuth Auth
 
 <div class="animate-in">
@@ -24,7 +25,7 @@
                        class="input"
                        @bind-value="EventName"
                        @bind-value:event="oninput"
-                       placeholder="e.g., Family Christmas 2024"/>
+                       placeholder="e.g., Family Christmas"/>
             </div>
 
             <div>
@@ -42,7 +43,7 @@
     <div class="section-box" style="margin-bottom: 1.5rem;">
         <h3 class="section-title">Participants</h3>
 
-        @if (PastEvents.Any())
+        @if (Auth.IsAdmin && PastEvents.Any())
         {
             <div style="margin-bottom:1.5rem">
                 <label class="form-label" for="past-event">Reuse a previous guest list</label>
@@ -66,7 +67,7 @@
             <div class="member-card member-card-highlight">
                 <span class="badge badge-you" style="margin-bottom: 0.5rem; display: inline-block;">You</span>
                 <p class="member-name">@(LoggedInName ?? "Your name")</p>
-                <span class="member-username">@@@Auth.Login.Login</span>
+                <span class="member-username">@@@Auth.Login!.Login</span>
             </div>
 
             @foreach (var member in _members)
@@ -76,7 +77,7 @@
                     <a class="member-username" target="_blank" href="https://t.me/@member.TelegramLogin">
                         @@@member.TelegramLogin
                     </a>
-                    <button @onclick="() => RemoveMember(member)"
+                    <button @onclick="() => RemoveMember(member)" aria-label="Remove @member.Name"
                             style="position: absolute; top: 0.5rem; right: 0.5rem; background: none; border: none; cursor: pointer; color: var(--color-red); font-size: 1.25rem; line-height: 1; padding: 0.25rem;">
                         ×
                     </button>
@@ -88,6 +89,33 @@
         <div class="card">
             <h4 style="font-family: 'Nunito', sans-serif; font-size: 1rem; font-weight: 700; margin: 0 0 1rem 0;">Add Participant</h4>
 
+            @if (Auth.IsAdmin && suggestions.Length > 0)
+            {
+                <div class="guest-picker">
+                    <label class="form-label" for="guest-search">Find a previous participant or bot user</label>
+                    <input id="guest-search" class="input" type="search" autocomplete="off"
+                           placeholder="Search by name or @@username" @bind="search" @bind:event="oninput" />
+                    <div class="recipient-list">
+                        @foreach (var guest in suggestions.Where(g => g.Matches(search)))
+                        {
+                            var added = HasLogin(guest.Login);
+                            <button type="button" class="guest-option" disabled="@added" @key="guest.Login"
+                                    @onclick="() => Prefill(guest)">
+                                <span><strong>@guest.Name</strong> @@@guest.Login
+                                    <small>@(guest.Registered ? "Bot user" : guest.Recovered ? "Recovered · verify username" : "Previous event")</small>
+                                </span>
+                                <span>@(added ? "Added" : "Use")</span>
+                            </button>
+                        }
+                        @if (!suggestions.Any(g => g.Matches(search)))
+                        {
+                            <p class="text-muted">No matches. Enter their details below.</p>
+                        }
+                    </div>
+                    <p class="text-muted">Choose a person to fill in both fields. Check their username before adding them.</p>
+                </div>
+            }
+
             @if (_errorText != null)
             {
                 <p class="text-error" style="margin-bottom: 1rem; padding: 0.75rem; background: rgba(197, 75, 75, 0.1); border-radius: 8px;">
@@ -96,24 +124,20 @@
             }
 
             <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                <div class="guest-fields">
                     <input type="text"
                            class="input"
+                           aria-label="Participant name"
                            @bind-value="NewMemberName"
                            @bind-value:event="oninput"
                            placeholder="Name"/>
-                    <input list="tg-login"
-                           type="text"
+                    <input type="text"
                            class="input"
+                           aria-label="Telegram username"
+                           autocomplete="off"
                            @bind="NewMemberLogin"
-                           @oninput="UpdateAutocomplete"
+                           @bind:event="oninput"
                            placeholder="Telegram username"/>
-                    <datalist id="tg-login">
-                        @foreach (var login in AutocompleteLogins)
-                        {
-                            <option>@login</option>
-                        }
-                    </datalist>
                 </div>
                 <Button OnClick="Add" Disabled="Disabled" Variant="ButtonVariant.Secondary">Add</Button>
             </div>
@@ -184,14 +208,41 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+    private GuestSuggestion[] suggestions = [];
+    private string search = "";
     private readonly List<SecretSantaMember> _members = new();
     private string? sourceEvent;
     private string? copyStatus;
     private IEnumerable<SecretSantaEvent> PastEvents =>
         SantaEvents.Events.Where(e => e.IsOwner(Auth.Login!.Login)).OrderBy(e => e.Archived).ThenBy(e => e.Name);
 
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) return;
+        suggestions = await Directory.GuestSuggestions(Auth);
+        if (!string.IsNullOrEmpty(From))
+        {
+            sourceEvent = From;
+            CopyParticipants();
+        }
+    }
+
+    private bool HasLogin(string login) =>
+        Auth.Login!.Login.Equals(login, StringComparison.OrdinalIgnoreCase)
+        || _members.Any(m => m.TelegramLogin.Equals(login, StringComparison.OrdinalIgnoreCase));
+
+    private void Prefill(GuestSuggestion guest)
+    {
+        if (!Auth.IsAdmin || HasLogin(guest.Login)) return;
+        NewMemberLogin = guest.Login;
+        NewMemberName = guest.Name;
+        _errorText = null;
+    }
+
     private void CopyParticipants()
     {
+        if (!Auth.IsAdmin) return;
         var source = PastEvents.FirstOrDefault(e => e.Uid == sourceEvent);
         if (source is null) return;
         if (string.IsNullOrWhiteSpace(LoggedInName)) LoggedInName = source.Owner.Name;
@@ -201,7 +252,7 @@
         foreach (var member in source.TelegramUsers)
         {
             var login = member.TelegramLogin.Trim().TrimStart('@');
-            if (login.Length > 0 && login.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') && used.Add(login))
+            if (SecretSantaMember.ValidLogin(login) && used.Add(login))
                 _members.Add(member with { TelegramLogin = login });
         }
         var added = _members.Count - before;
@@ -225,14 +276,19 @@
         }
 
         NewMemberLogin = NewMemberLogin!.Trim().TrimStart('@');
-        if (NewMemberLogin.Length == 0 || Auth.Login!.Login.Equals(NewMemberLogin, StringComparison.OrdinalIgnoreCase)
-            || _members.Any(m => m.TelegramLogin.Equals(NewMemberLogin, StringComparison.OrdinalIgnoreCase)))
+        if (!SecretSantaMember.ValidLogin(NewMemberLogin))
+        {
+            _errorText = "Enter a Telegram username using letters, numbers or underscores.";
+            return;
+        }
+        if (HasLogin(NewMemberLogin))
         {
             _errorText = "A participant with this Telegram username already exists.";
             return;
         }
 
-        _members.Add(new SecretSantaMember(NewMemberName!.Trim(), NewMemberLogin!.Trim().TrimStart('@')));
+        _members.Add(new SecretSantaMember(NewMemberName!.Trim(), NewMemberLogin));
+        search = "";
         NewMemberName = null;
         NewMemberLogin = null;
         _errorText = null;
@@ -252,7 +308,7 @@
 
         var metadataDocument = JsonSerializer.SerializeToDocument(metadataNode);
 
-        _members.Insert(0, new SecretSantaMember(LoggedInName!.Trim(), Auth.Login.Login));
+        _members.Insert(0, new SecretSantaMember(LoggedInName!.Trim(), Auth.Login!.Login));
         var santaEvent = SecretSantaEvent.Create(EventName!.Trim(), _members, new Metadata(metadataDocument));
         await Persistence.SaveEvent(santaEvent);
         SantaEvents.AddEvent(santaEvent);
@@ -282,12 +338,4 @@
     public string? LoggedInName { get; set; }
     public int? Price { get; set; }
     public string? Currency { get; set; }
-
-    private async Task UpdateAutocomplete(ChangeEventArgs eventArgs)
-    {
-        AutocompleteLogins = await Persistence.GetAutocompleteFor(Auth.Login.Login, eventArgs.Value as string);
-        StateHasChanged();
-    }
-
-    public string[] AutocompleteLogins { get; set; } = Array.Empty<string>();
 }

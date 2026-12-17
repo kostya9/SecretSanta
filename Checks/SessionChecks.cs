@@ -15,7 +15,7 @@ using SecretSanta.Domain.State;
 
 static class SessionChecks
 {
-    public static async Task Run(string botKey, JsonElement signed, JsonElement invalid)
+    public static async Task Run(string botKey, JsonElement signed, JsonElement invalid, JsonElement ordinary)
     {
         var folder = Directory.CreateTempSubdirectory("santa-test-");
         try
@@ -69,7 +69,15 @@ static class SessionChecks
             Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
                 && adminPage.Contains("recipient-state recovered") && adminPage.Contains("Export CSV (4)"));
             Assert(adminPage.Contains("Unverified ID 123456") && adminPage.Contains("Previous participants (2)"));
-            Assert((await client.GetStringAsync("/NewEvent")).Contains("Past gathering (2)"));
+            var newEvent = await client.GetStringAsync("/NewEvent");
+            Assert(newEvent.Contains("Past gathering (2)") && newEvent.Contains("guest-search")
+                && newEvent.Contains("previous_guest") && newEvent.Contains("@active") && !newEvent.Contains("123456"));
+            var reused = await client.GetStringAsync($"/NewEvent?from={party.Uid}");
+            Assert(reused.Contains("Added 1.") && reused.Contains("Remove Guest"));
+            var eventPage = await client.GetStringAsync($"/{party.Uid}/selected");
+            Assert(eventPage.Contains("Send match links via Telegram") && eventPage.Contains("Reuse this guest list")
+                && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
+            await CheckMatchLinks(host.Services, auth, directory, party);
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
             Assert(boxes.Length == 4 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => !s.Contains("checked") && !s.Contains("disabled")) == 1
@@ -81,6 +89,26 @@ static class SessionChecks
                 logout.Headers.GetValues("Set-Cookie").Any(s => s.StartsWith("__Host-Santa=;")));
             client.DefaultRequestHeaders.Clear();
             Assert(!(await client.GetStringAsync("/admin")).Contains("Announcement recipients"));
+
+            var other = SecretSantaEvent.Create("Ordinary event",
+                [new("Owner", "ordinary_owner"), new("Guest", "manual_guest")], new Metadata(JsonDocument.Parse("{}")));
+            await host.Services.GetRequiredService<Persistence>().SaveEvent(other);
+            client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
+            client.DefaultRequestHeaders.Add("RequestVerificationToken", Token(page));
+            using var secondLogin = await client.PostAsJsonAsync("/auth/telegram", ordinary);
+            Assert(secondLogin.StatusCode == HttpStatusCode.NoContent);
+            var otherSession = secondLogin.Headers.GetValues("Set-Cookie").Single(s => s.StartsWith("__Host-Santa="));
+            client.DefaultRequestHeaders.Clear();
+            client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + otherSession.Split(';')[0]);
+            foreach (var uid in new[] { other.Uid, party.Uid })
+            {
+                var manual = await client.GetStringAsync($"/NewEvent?from={uid}");
+                Assert(manual.Contains("Add Participant") && !manual.Contains("guest-search") && !manual.Contains("past-event")
+                    && !manual.Contains("previous_guest") && !manual.Contains("manual_guest") && !manual.Contains("@active"));
+            }
+            var owned = await client.GetStringAsync($"/{other.Uid}/selected");
+            Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list"));
+            Console.WriteLine("Admin-only guest search, event-only controls and private roster reuse checks passed.");
             await host.StopAsync();
             Console.WriteLine("Sign-in, refresh, default recipients, opt-out, deactivation and logout checks passed.");
         }
@@ -89,6 +117,58 @@ static class SessionChecks
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             folder.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckMatchLinks(IServiceProvider services, TelegramAuth admin,
+        BotDirectory directory, SecretSantaEvent previous)
+    {
+        var messages = new List<(long Id, string Text)>();
+        var links = new MatchLinks(services.GetRequiredService<IDbContextFactory<SqliteDbContext>>(),
+            (id, text) => { messages.Add((id, text)); return Task.FromResult(true); });
+        var ordinary = new TelegramAuth();
+        ordinary.UpdateLogin(new(321), new("ordinary_owner"));
+        try { await directory.GuestSuggestions(ordinary); throw new Exception("Guest directory disclosed"); }
+        catch (UnauthorizedAccessException) { }
+        try { await links.Preview(ordinary, previous.Uid, false); throw new Exception("Recipients disclosed"); }
+        catch (UnauthorizedAccessException) { }
+        var guests = await directory.GuestSuggestions(admin);
+        Assert(guests.Single(p => p.Matches("@PREVIOUS_guest")).Recovered
+            && guests.Single(p => p.Matches("Guest")).Name == "Guest" && guests.All(p => p.Login != "test_admin"));
+        var persistence = services.GetRequiredService<Persistence>();
+        var party = SecretSantaEvent.Create("Private draw",
+            [new("Host", "test_admin"), new("Alice", "ACTIVE"), new("Paused", "paused"),
+             new("Opted out", "unsubscribed"), new("Guest", "previous_guest"), new("Unknown", "missing")],
+            new Metadata(JsonDocument.Parse("{}")));
+        await persistence.SaveEvent(party);
+        var contacts = await links.Preview(admin, party.Uid, false);
+        Assert(contacts.Length == 6 && contacts.Count(p => p.Eligible) == 2 && messages.Count == 0);
+        var subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
+        var recovered = contacts.Single(p => p.Eligible && p.Recovered);
+        Assert(subscriber.Id == 100 && recovered.Id == 123456 && contacts.Count(p => p.Id is null) == 2);
+        Assert(await links.Send(admin, previous.Uid, false, [subscriber]) == 0);
+        Assert(await links.Send(admin, party.Uid, false, [subscriber, subscriber]) == 1);
+        var msg = messages.Single();
+        Assert(msg.Id == 100 && msg.Text.EndsWith($"/{party.Uid}/WhoAmISecretSantaFor")
+            && party.TelegramUsers.All(p => !msg.Text.Contains(p.Name, StringComparison.OrdinalIgnoreCase)));
+        await directory.Observe(100, "active", "Active", "/stop");
+        Assert(await links.Send(admin, party.Uid, false, contacts) == 1 && messages.Last().Id == recovered.Id);
+        await directory.SetDeactivated(admin, recovered.Id!.Value, true);
+        Assert(await links.Send(admin, party.Uid, false, contacts) == 0);
+        await directory.Observe(100, "active", "Active", "/start");
+        await directory.Observe(201, "ACTIVE", "Conflicting", "/start");
+        Assert(await links.Send(admin, party.Uid, false, contacts) == 0);
+        await directory.Observe(201, "different", "Changed", "/start");
+        await directory.Observe(202, "previous_guest", "New account", "/start");
+        Assert((await links.Preview(admin, party.Uid, false)).Single(p => p.Login == "previous_guest").Id is null);
+        await directory.Observe(202, "different_again", "Changed", "/start");
+        await directory.Observe(recovered.Id.Value, "changed", "Changed", "/start");
+        Assert((await links.Preview(admin, party.Uid, false)).Single(p => p.Login == "previous_guest").Id is null);
+        party.SetArchived(true);
+        await persistence.SaveArchived(party);
+        Assert(await links.Send(admin, party.Uid, false, contacts) == 0 && messages.Count == 2);
+        var archived = await links.Preview(admin, party.Uid, true);
+        Assert(await links.Send(admin, party.Uid, true, archived) == 1 && messages.Last().Text.Contains("past Secret Santa draw"));
+        Console.WriteLine("Event recipients, simulated delivery, opt-outs, renames, conflicts and archive checks passed.");
     }
 
     static string Token(string html) =>

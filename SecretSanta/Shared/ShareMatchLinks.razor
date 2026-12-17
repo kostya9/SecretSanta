@@ -1,0 +1,142 @@
+@using SecretSanta.Domain
+@using SecretSanta.Domain.State
+@inject TelegramAuth Auth
+@inject MatchLinks Links
+@inject ILogger<ShareMatchLinks> Logger
+
+<div class="match-links">
+    @if (Archived)
+    {
+        <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
+    }
+    @if (contacts is null)
+    {
+        <Button Variant="ButtonVariant.Secondary" OnClick="Open" Disabled="busy">Send match links via Telegram</Button>
+        <p class="text-muted">Review recipients before sending.</p>
+    }
+    else if (preview is null)
+    {
+        <h4>Who should get the link?</h4>
+        <div class="audience-bar">
+            <strong aria-live="polite">@selected.Count of @contacts.Length participants selected</strong>
+            <button type="button" class="link" @onclick="SelectSubscribers">Select subscribers</button>
+            <button type="button" class="link" @onclick="selected.Clear">Clear</button>
+        </div>
+        @if (contacts.Any(c => c.Recovered && c.Eligible))
+        {
+            <p class="text-muted">Check recovered accounts individually. Username ownership is unverified and Telegram may reject delivery.</p>
+        }
+        <div class="recipient-list">
+            @foreach (var person in contacts)
+            {
+                <label class="recipient" @key="person.Login">
+                    <input type="checkbox" checked="@selected.Contains(person)" disabled="@(!person.Eligible)"
+                           @onchange="e => Select(person, e.Value is true)" />
+                    <span><strong>@person.Name</strong> @@@person.Login
+                        <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
+                    </span>
+                </label>
+            }
+        </div>
+        @if (contacts.Any(c => c.Id is null))
+        {
+            <p class="text-muted">For missing chats, copy the event link above or have participants start the bot.</p>
+        }
+        <div class="audience-bar">
+            <Button OnClick="Review" Disabled="@(selected.Count == 0)">Preview for @selected.Count</Button>
+            <button type="button" class="link" @onclick="Close">Cancel</button>
+        </div>
+    }
+    else
+    {
+        <h4>Private Telegram message</h4>
+        <p class="message-preview">@MatchLinks.Message(Uid, Archived)</p>
+        <strong>Recipients (@preview.Length)</strong>
+        <ul class="recipient-list">
+            @foreach (var person in preview)
+            {
+                <li>@person.Name · @@@person.Login @(person.Recovered ? "· Recovered" : "")</li>
+            }
+        </ul>
+        <div class="audience-bar">
+            <button type="button" class="link" disabled="@busy" @onclick="() => preview = null">Edit selection</button>
+            <Button OnClick="Confirm" Disabled="busy">@(busy ? "Sending…" : $"Confirm and send to {preview.Length}")</Button>
+        </div>
+    }
+    <p role="status">@status</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Uid { get; set; } = "";
+    [Parameter, EditorRequired] public bool Archived { get; set; }
+    private MatchContact[]? contacts;
+    private MatchContact[]? preview;
+    private readonly HashSet<MatchContact> selected = [];
+    private string? status;
+    private bool busy;
+
+    private async Task Open()
+    {
+        if (busy || contacts != null) return;
+        busy = true;
+        status = null;
+        try
+        {
+            contacts = await Links.Preview(Auth, Uid, Archived);
+            if (contacts.Length == 0)
+            {
+                contacts = null;
+                status = "This event is unavailable. Refresh the page.";
+                return;
+            }
+            SelectSubscribers();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Could not load match link recipients: {Type}", ex.GetType().Name);
+            status = "Could not load participants. Please try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private void SelectSubscribers()
+    {
+        selected.Clear();
+        selected.UnionWith(contacts!.Where(p => p.Eligible && !p.Recovered));
+    }
+
+    private void Select(MatchContact person, bool include)
+    {
+        if (!person.Eligible || preview != null) return;
+        if (include) selected.Add(person);
+        else selected.Remove(person);
+    }
+
+    private void Review()
+    {
+        if (selected.Count > 0 && preview == null) preview = selected.ToArray();
+    }
+
+    private void Close()
+    {
+        contacts = preview = null;
+        selected.Clear();
+    }
+
+    private async Task Confirm()
+    {
+        if (busy || preview is not { Length: > 0 } recipients) return;
+        busy = true;
+        try
+        {
+            var sent = await Links.Send(Auth, Uid, Archived, recipients);
+            status = $"Delivered {sent} of {recipients.Length}. Skipped or failed {recipients.Length - sent}.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Match link delivery interrupted: {Type}", ex.GetType().Name);
+            status = "Delivery interrupted. Some links may already have been sent.";
+        }
+        finally { Close(); busy = false; }
+    }
+}

@@ -96,16 +96,16 @@ Console.WriteLine("Directory, authorization, migration and draw checks passed.")
 const string testToken = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi";
 using var bot = new BotWrapper(testToken, directory, persistence,
     Microsoft.Extensions.Logging.Abstractions.NullLogger<BotWrapper>.Instance);
-JsonElement Signed(long date, bool tamper = false)
+JsonElement Signed(long date, bool tamper = false, int id = 123, string username = "test_admin")
 {
     var key = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(testToken));
-    var bytes = System.Text.Encoding.UTF8.GetBytes($"auth_date={date}\nid=123\nusername=test_admin");
+    var bytes = System.Text.Encoding.UTF8.GetBytes($"auth_date={date}\nid={id}\nusername={username}");
     var hash = Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(key, bytes));
-    return JsonSerializer.SerializeToElement(new { id = tamper ? 124 : 123, username = "test_admin", auth_date = date, hash });
+    return JsonSerializer.SerializeToElement(new { id = tamper ? id + 1 : id, username, auth_date = date, hash });
 }
 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 Check(bot.IsValidPayload(Signed(now)));
 Check(!bot.IsValidPayload(Signed(now, true)));
 Check(!bot.IsValidPayload(Signed(now - 600)));
 Console.WriteLine("Telegram signature and expiry checks passed.");
-await SessionChecks.Run(testToken, Signed(now), Signed(now, true));
+await SessionChecks.Run(testToken, Signed(now), Signed(now, true), Signed(now, id: 321, username: "ordinary_owner"));

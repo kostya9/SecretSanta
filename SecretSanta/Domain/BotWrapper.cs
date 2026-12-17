@@ -111,10 +111,12 @@ public class BotWrapper : IDisposable
         }
     }
 
-    private async Task<bool> Send(long id, string text)
+    internal Task<bool> SendLink(long id, string text) => Send(id, text, disablePreview: true);
+
+    private async Task<bool> Send(long id, string text, bool disablePreview = false)
     {
         string? error = null;
-        try { await _bot.SendTextMessageAsync(new ChatId(id), text); }
+        try { await _bot.SendTextMessageAsync(new ChatId(id), text, disableWebPagePreview: disablePreview); }
         catch (Telegram.Bot.Exceptions.ApiRequestException ex) { error = $"Telegram {ex.ErrorCode}"; }
         catch (Exception ex) { error = ex.GetType().Name; }
         await _directory.Delivery(id, error);

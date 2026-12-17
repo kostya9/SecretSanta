@@ -13,6 +13,16 @@ public record RosterLookup(string Username, long TelegramId, bool ChatVisible, D
     bool Deactivated, DateTime? FailedAt, string? Failure);
 public record PastParticipant(string Login, string Names, int EventCount, RosterLookup? Lookup);
 public record Dashboard(BotUser[] Users, Roster[] Members, PastParticipant[] History);
+public record GuestSuggestion(string Name, string Login, string PreviousNames, bool Registered, bool Recovered)
+{
+    public bool Matches(string search)
+    {
+        var term = search.Trim().TrimStart('@');
+        return Login.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || PreviousNames.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+}
 
 public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfiguration config)
 {
@@ -88,6 +98,32 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
               AND EXISTS (SELECT 1 FROM santa_event_membership m
                           WHERE r.Username = ltrim(trim(m.telegram_login), '@') COLLATE NOCASE)
             """).AnyAsync();
+    }
+
+    public async Task<GuestSuggestion[]> GuestSuggestions(TelegramAuth auth)
+    {
+        if (!auth.IsAdmin || auth.Id is null || auth.Login is null || !await IsAdmin(auth.Id.Id))
+            throw new UnauthorizedAccessException();
+
+        var dashboard = await Read(auth);
+        var history = dashboard.History.ToDictionary(p => p.Login, StringComparer.OrdinalIgnoreCase);
+        var guests = new Dictionary<string, GuestSuggestion>(StringComparer.OrdinalIgnoreCase);
+        var knownIds = dashboard.Users.Select(u => u.Id).ToHashSet();
+        foreach (var person in dashboard.Users)
+        {
+            if (person.Id == auth.Id.Id || string.IsNullOrWhiteSpace(person.Username)) continue;
+            var previousNames = history.GetValueOrDefault(person.Username)?.Names ?? "";
+            guests.TryAdd(person.Username, new(person.DisplayName, person.Username, previousNames, true, false));
+        }
+        foreach (var past in dashboard.History)
+        {
+            if (past.Lookup is { } lookup && (lookup.TelegramId == auth.Id.Id || knownIds.Contains(lookup.TelegramId))) continue;
+            guests.TryAdd(past.Login, new(past.Names.Split(" / ")[0], past.Login, past.Names, false, past.Lookup != null));
+        }
+        guests.Remove(auth.Login.Login);
+        return guests.Values.Where(p => SecretSantaMember.ValidLogin(p.Login))
+            .OrderByDescending(p => p.Registered).ThenByDescending(p => p.Recovered)
+            .ThenBy(p => p.Name).ToArray();
     }
 
     public async Task<Dashboard> Read(TelegramAuth auth)

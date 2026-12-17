@@ -17,12 +17,12 @@
     <div class="section-box" style="margin-bottom: 1.5rem;">
         <h3 class="section-title">Share with Participants</h3>
         <p class="text-muted" style="margin-bottom: 1rem;">
-            Share this link with other members - they'll be able to see who they need to buy a gift for!
+            Tap to copy. Each participant signs in with Telegram to see who they’re buying for.
         </p>
 
-        <div class="copy-box" @onclick="CopyToClipboard">
+        <button type="button" class="copy-box" aria-label="Copy match link" @onclick="CopyToClipboard">
             @OpponentUrl
-        </div>
+        </button>
 
         @if (_copied)
         {
@@ -34,11 +34,19 @@
         <div style="margin-top: 1rem;">
             <Button OnClick="GoToOpponent">See Your Match</Button>
         </div>
+        @if (TelegramAuth.IsAdmin && IsOwner)
+        {
+            <ShareMatchLinks @key="(Uid, Selected.Archived)" Uid="@Uid" Archived="Selected.Archived" />
+        }
     </div>
 
     <!-- Participants -->
     <div class="section-box" style="margin-bottom: 1.5rem;">
         <h3 class="section-title">Participants (@Members.Count())</h3>
+        @if (TelegramAuth.IsAdmin && IsOwner)
+        {
+            <p class="audience-bar"><NavLink class="link" href="@($"/NewEvent?from={Uri.EscapeDataString(Uid)}")">Reuse this guest list in a new event</NavLink></p>
+        }
 
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
             @foreach (var (name, telegramLogin) in Members)

@@ -90,18 +90,4 @@ public class Persistence
 
         await dbContext.SaveChangesAsync();
     }
-
-    public async Task<string[]> GetAutocompleteFor(string ownerLogin, string? newMemberLogin)
-    {
-        newMemberLogin ??= string.Empty;
-        await using var ctx = await _dbContextFactory.CreateDbContextAsync();
-
-        return await ctx.Memberships
-            .Where(x => x.TelegramLogin.ToLower().Contains(newMemberLogin.ToLower()) && x.Event.OwnerId == ownerLogin)
-            .Select(x => x.TelegramLogin)
-            .Distinct()
-            .OrderBy(x => x)
-            .Take(10)
-            .ToArrayAsync();
-    }
 }

@@ -3,7 +3,11 @@ using System.Text.Json;
 
 namespace SecretSanta.Domain;
 
-public record SecretSantaMember(string Name, string TelegramLogin);
+public record SecretSantaMember(string Name, string TelegramLogin)
+{
+    public static bool ValidLogin(string login) =>
+        login.Length is > 0 and <= 32 && login.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+}
 
 public record MaxPrice(int Value, string Currency);
 
