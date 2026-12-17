@@ -111,16 +111,26 @@ public class BotWrapper : IDisposable
         }
     }
 
-    internal Task<bool> SendLink(long id, string text) => Send(id, text, disablePreview: true);
+    internal Task<string?> SendLink(long id, string text) => Send(id, text, disablePreview: true);
 
-    private async Task<bool> Send(long id, string text, bool disablePreview = false)
+    private async Task<string?> Send(long id, string text, bool disablePreview = false)
     {
         string? error = null;
         try { await _bot.SendTextMessageAsync(new ChatId(id), text, disableWebPagePreview: disablePreview); }
-        catch (Telegram.Bot.Exceptions.ApiRequestException ex) { error = $"Telegram {ex.ErrorCode}"; }
-        catch (Exception ex) { error = ex.GetType().Name; }
+        catch (Telegram.Bot.Exceptions.ApiRequestException ex)
+        {
+            // Store only a safe explanation. Raw exceptions may contain the request URL.
+            error = ex.ErrorCode switch
+            {
+                400 => "Telegram rejected the request or couldn’t find the chat (400).",
+                403 => "The bot can’t message this account (403).",
+                429 => "Telegram rate limit reached. Try again later (429).",
+                _ => $"Telegram error {ex.ErrorCode}."
+            };
+        }
+        catch (Exception) { error = "No confirmation from Telegram. A retry could send a duplicate."; }
         await _directory.Delivery(id, error);
-        return error == null;
+        return error;
     }
 
     public async Task<int> Announce(TelegramAuth auth, Recipient[] preview, string text)
@@ -133,7 +143,7 @@ public class BotWrapper : IDisposable
             if (!auth.IsAdmin) break;
             // Someone may have opted out or been deactivated since the preview.
             if (!await _directory.CanAnnounce(auth, recipient.Id, recipient.Recovered)) continue;
-            if (await Send(recipient.Id, text)) sent++;
+            if (await Send(recipient.Id, text) is null) sent++;
             await Task.Delay(100);
         }
         return sent;

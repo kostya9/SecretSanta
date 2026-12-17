@@ -33,6 +33,38 @@
 </div>
 
 <script>
+    function waitForMatchCard(card) {
+        if (!card?.isConnected) return false;
+        return new Promise(resolve => {
+            let inView = false;
+            let timer;
+            const viewport = new IntersectionObserver(([entry]) => {
+                inView = entry.intersectionRatio >= .5;
+                check();
+            }, { threshold: .5 });
+            const removal = new MutationObserver(() => {
+                if (!card.isConnected) finish(false);
+            });
+            function finish(viewed) {
+                clearTimeout(timer);
+                viewport.disconnect();
+                removal.disconnect();
+                document.removeEventListener('visibilitychange', check);
+                resolve(viewed);
+            }
+            function check() {
+                clearTimeout(timer);
+                if (inView && document.visibilityState === 'visible') {
+                    timer = setTimeout(() => {
+                        if (card.isConnected && inView && document.visibilityState === 'visible') finish(true);
+                    }, 500);
+                }
+            }
+            viewport.observe(card);
+            removal.observe(document.body, { childList: true, subtree: true });
+            document.addEventListener('visibilitychange', check);
+        });
+    }
     async function updateSession(path, user) {
         try {
             const response = await fetch(path, {

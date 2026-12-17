@@ -77,6 +77,7 @@ static class SessionChecks
             var eventPage = await client.GetStringAsync($"/{party.Uid}/selected");
             Assert(eventPage.Contains("Send match links via Telegram") && eventPage.Contains("Reuse this guest list")
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
+            await CheckMatchStatus(host.Services, client, auth, directory, party);
             await CheckMatchLinks(host.Services, auth, directory, party);
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
             Assert(boxes.Length == 4 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
@@ -107,7 +108,8 @@ static class SessionChecks
                     && !manual.Contains("previous_guest") && !manual.Contains("manual_guest") && !manual.Contains("@active"));
             }
             var owned = await client.GetStringAsync($"/{other.Uid}/selected");
-            Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list"));
+            Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
+                && !owned.Contains("Match status") && !owned.Contains("match-status-list"));
             Console.WriteLine("Admin-only guest search, event-only controls and private roster reuse checks passed.");
             await host.StopAsync();
             Console.WriteLine("Sign-in, refresh, default recipients, opt-out, deactivation and logout checks passed.");
@@ -119,12 +121,62 @@ static class SessionChecks
         }
     }
 
+    private static async Task CheckMatchStatus(IServiceProvider services, HttpClient client, TelegramAuth admin,
+        BotDirectory directory, SecretSantaEvent party)
+    {
+        var factory = services.GetRequiredService<IDbContextFactory<SqliteDbContext>>();
+        var attempts = new List<long>();
+        var links = new MatchLinks(factory, (id, _) =>
+        {
+            attempts.Add(id);
+            return Task.FromResult<string?>(attempts.Count == 1 ? "Test failure (403)" : null);
+        });
+        var guest = new TelegramAuth();
+        try { await links.RecordView(guest, party.Uid); throw new Exception("Recorded anonymous view"); }
+        catch (UnauthorizedAccessException) { }
+        guest.UpdateLogin(new(987), new("outsider"));
+        await links.RecordView(guest, party.Uid);
+        var html = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
+        Assert(html.Contains("reveal-box") && !html.Contains("match-status-list"));
+        var initial = await links.Preview(admin, party.Uid, false);
+        Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
+        Assert(await links.Send(admin, party.Uid, false, initial) == 0);
+        var failed = (await links.Preview(admin, party.Uid, false)).Single(p => p.CanRetry);
+        Assert(failed.Id == 123456 && failed.AttemptedAt != null && failed.Failure == "Test failure (403)");
+        var eventUrl = $"/{party.Uid}/selected";
+        var page = await client.GetStringAsync(eventUrl);
+        Assert(page.Contains("Test failure (403)") && page.Contains("Retry for Guest") && page.Contains("Not sent"));
+        await directory.SetDeactivated(admin, 123456, true);
+        Assert(!(await client.GetStringAsync(eventUrl)).Contains("Retry for Guest"));
+        Assert(await links.Send(admin, party.Uid, false, [failed]) == 0 && attempts.Count == 1);
+        await directory.SetDeactivated(admin, 123456, false);
+        guest.UpdateLogin(new(123456), new("PREVIOUS_GUEST"));
+        await links.RecordView(guest, party.Uid);
+        var viewed = (await links.Preview(admin, party.Uid, false)).Single(p => p.CanRetry);
+        Assert(viewed.ViewedAt != null && viewed.Failure == failed.Failure);
+        Assert(await links.Send(admin, party.Uid, false, [failed]) == 0 && attempts.Count == 1);
+        var retries = await Task.WhenAll(links.Send(admin, party.Uid, false, [viewed]),
+            links.Send(admin, party.Uid, false, [viewed]));
+        Assert(retries.Sum() == 1 && attempts.SequenceEqual([123456L, 123456L]));
+        await links.RecordView(guest, party.Uid);
+        var saved = await services.GetRequiredService<MatchLinks>().Preview(admin, party.Uid, false);
+        var retried = saved.Single(p => p.Id == 123456);
+        Assert(retried.ViewedAt == viewed.ViewedAt && retried.AttemptedAt != null && retried.Failure == null
+            && !retried.CanRetry && saved.Single(p => p.Login == "test_admin").ViewedAt == null);
+        var refreshed = await client.GetStringAsync(eventUrl);
+        Assert(refreshed.Contains("Match viewed") && refreshed.Contains(">Sent</span>") && !refreshed.Contains("Retry for Guest")
+            && !refreshed.Contains("Test failure") && !refreshed.Contains("123456"));
+        await links.RecordView(admin, party.Uid);
+        Assert((await links.Preview(admin, party.Uid, false)).All(p => p.ViewedAt != null));
+        Console.WriteLine("Persistent results, first views, stale selections, isolated retries and prerender checks passed.");
+    }
+
     private static async Task CheckMatchLinks(IServiceProvider services, TelegramAuth admin,
         BotDirectory directory, SecretSantaEvent previous)
     {
         var messages = new List<(long Id, string Text)>();
         var links = new MatchLinks(services.GetRequiredService<IDbContextFactory<SqliteDbContext>>(),
-            (id, text) => { messages.Add((id, text)); return Task.FromResult(true); });
+            (id, text) => { messages.Add((id, text)); return Task.FromResult<string?>(null); });
         var ordinary = new TelegramAuth();
         ordinary.UpdateLogin(new(321), new("ordinary_owner"));
         try { await directory.GuestSuggestions(ordinary); throw new Exception("Guest directory disclosed"); }
@@ -142,6 +194,7 @@ static class SessionChecks
         await persistence.SaveEvent(party);
         var contacts = await links.Preview(admin, party.Uid, false);
         Assert(contacts.Length == 6 && contacts.Count(p => p.Eligible) == 2 && messages.Count == 0);
+        Assert(contacts.All(p => p.ViewedAt == null && p.AttemptedAt == null));
         var subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
         var recovered = contacts.Single(p => p.Eligible && p.Recovered);
         Assert(subscriber.Id == 100 && recovered.Id == 123456 && contacts.Count(p => p.Id is null) == 2);
