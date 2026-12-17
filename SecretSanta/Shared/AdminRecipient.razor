@@ -1,0 +1,64 @@
+@using SecretSanta.Domain
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
+
+<div class="admin-person">
+    <label class="pick-person">
+        <input type="checkbox" aria-label="@Person.DisplayName @(Person.Username == null ? Person.Id.ToString() : "@" + Person.Username)"
+               disabled="@(Locked || !Person.Eligible)" checked="@Checked" @onchange="e => OnToggle.InvokeAsync(e.Value is true)" />
+    </label>
+    <details>
+        <summary>
+            <span class="person-identity">
+                <strong>@Person.DisplayName</strong>
+                <small>@(Person.Username == null ? $"ID {Person.Id}" : "@" + Person.Username)</small>
+            </span>
+            @if (Person.Deactivated) { <span class="recipient-state">@T["Deactivated"]</span> }
+            else if (Person.User is { Subscribed: false }) { <span class="recipient-state">@T["Unsubscribed"]</span> }
+            else if (Person.Unavailable != null) { <span class="recipient-state">@T["UnavailableChat"]</span> }
+            else if (Person.Recovered) { <span class="recipient-state recovered">@T["RecoveredLabel"]</span> }
+            else if (Person.User?.WriteAccessGrantedAt != null)
+            {
+                <span class="chat-granted" title="@T["BotAccessGranted"]"><Icon Name="check" /><span class="sr-only">@T["BotAccessGranted"]</span></span>
+            }
+            <span class="sr-only">@T["ChatDetails"]</span><Icon Name="down" />
+        </summary>
+        <div class="person-meta">
+            <p>@(Person.Recovered ? T["UnverifiedId"].Value : "ID") @Person.Id · @T["EventCount", EventCount]</p>
+            @if (Person.User is { } tracked)
+            {
+                @if (tracked.WriteAccessGrantedAt is { } granted)
+                {
+                    <p>@T["BotAccessGranted"] · @Stamp(granted)</p>
+                }
+                <p>@T["FirstSeen"] · @Stamp(tracked.FirstSeen)</p>
+                <p>@T["LastActive"] · @Stamp(tracked.LastSeen)</p>
+                @if (Person.Deactivated && !tracked.Subscribed) { <p>@T["Unsubscribed"]</p> }
+            }
+            else if (Person.Lookup is { VerifiedAt: null } lookup)
+            {
+                <p>@T[lookup.ChatVisible ? "VisibleAtLookup" : "UnavailableAtLookup"] · @Stamp(lookup.CheckedAt)</p>
+            }
+            @if (Person.VerifiedAt is { } checkedAt)
+            {
+                <p>@T["LastCheck"] · @Stamp(checkedAt)</p>
+            }
+            @if (Person.Unavailable != null) { <p class="text-error">@Person.Unavailable</p> }
+            @if ((Person.User?.FailedAt ?? Person.Lookup?.FailedAt) is DateTime failed)
+            {
+                <p class="text-error">@T["LinkFailed"] · @Stamp(failed) · @(Person.User?.Failure ?? Person.Lookup?.Failure)</p>
+            }
+            <button class="link" disabled="@Locked" @onclick="OnChangeState">@T[Person.Deactivated ? "Reactivate" : "Deactivate"]</button>
+        </div>
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Recipient Person { get; set; } = null!;
+    [Parameter] public int EventCount { get; set; }
+    [Parameter] public bool Checked { get; set; }
+    [Parameter] public bool Locked { get; set; }
+    [Parameter] public EventCallback<bool> OnToggle { get; set; }
+    [Parameter] public EventCallback OnChangeState { get; set; }
+
+    static string Stamp(DateTime time) => time.ToString("yyyy-MM-dd HH:mm 'UTC'");
+}

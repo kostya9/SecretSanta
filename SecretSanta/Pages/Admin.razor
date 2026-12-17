@@ -8,6 +8,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer T
 @inject BotWrapper Bot
 @inject LiveUpdates Updates
+@inject IJSRuntime Js
 @implements IDisposable
 
 @if (!Auth.IsAdmin)
@@ -20,212 +21,210 @@ else if (data is null)
 }
 else
 {
+    var selected = Selected;
     <div class="directory content">
         <div class="admin-nav">
-            <h1>@T["BotActivity"]</h1>
-            <div class="cluster">
-                <a class="btn btn-secondary invite-bot" href="@BotWrapper.InviteUrl" target="_blank" rel="noopener noreferrer">
-                    <Icon Name="plane" /> @T["InviteWithBot"]
-                </a>
-                <button class="link" disabled="@Locked" @onclick="Refresh">@T["RefreshGuests"]</button>
-            </div>
+            <h1>@T["BotTitle"]</h1>
+            <a class="btn btn-secondary invite-bot" href="@BotWrapper.InviteUrl" target="_blank" rel="noopener noreferrer"
+               aria-label="@T["InviteWithBot"]" title="@T["InviteLimit"]">
+                <Icon Name="plane" /> @T["InviteShort"]
+            </a>
+            <button class="admin-icon" disabled="@Locked" @onclick="Refresh" aria-label="@T["RefreshGuests"]" title="@T["RefreshGuests"]">
+                <Icon Name="refresh" />
+            </button>
         </div>
-        <p class="text-muted">@T["InviteLimit"]</p>
-        <nav class="cluster admin-jumps" aria-label="@T["BotActivity"]">
-            <a class="link" href="/admin#directory">@T["Recipients"]</a>
-            <a class="link" href="/admin#announcement">@T["Message"]</a>
-            <a class="link" href="/admin#history">@T["History"]</a>
-            <a class="link" href="/admin#rosters">@T["Events"]</a>
+        <nav class="admin-tabs" aria-label="@T["AdminLink"]">
+            <a href="/admin" aria-current="@(View is not ("events" or "stats") ? "page" : null)"><Icon Name="people" /> @T["People"]</a>
+            <a href="/admin?view=events" aria-current="@(View == "events" ? "page" : null)"><Icon Name="gift" /> @T["OtherEvents"]</a>
+            <a href="/admin?view=stats" aria-current="@(View == "stats" ? "page" : null)"><Icon Name="chart" /> @T["Statistics"]</a>
         </nav>
-        <div class="stats">
-            <div><strong>@data.Users.Length</strong>@T["TrackedChats"]</div>
-            <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>@T["Seen30"]</div>
-            <div><strong>@data.Users.Count(u => u.FirstSeen >= cutoff)</strong>@T["New30"]</div>
-            <div><strong>@Events.Count(g => !g.First().Archived) / @Events.Count()</strong>@T["LiveTotal"]</div>
-        </div>
-        <div class="admin-grid">
-        <section class="section-box" id="directory">
-            <h2 class="trim">@T["AnnouncementRecipients"]</h2>
-            <div class="audience-bar">
-                <strong aria-live="polite">@T["EligibleSelected", Selected.Length, EligibleCount]</strong>
-                <button class="link" disabled="@(Locked || !people.Any(u => !u.Recovered && u.Eligible && !audience.Selected(u)))" @onclick="audience.SelectSubscribers">@T["SelectSubscribers"]</button>
-                <a class="link" href="/admin#announcement">@T["ReviewMessage"]</a>
-                <button class="link" disabled="@(Locked || Selected.Length == 0)" @onclick="ClearAll">@T["ClearAll"]</button>
-            </div>
-            @if (people.Any(u => u.Recovered))
+
+        @if (View == "events")
+        {
+            var others = Events.Where(g => !g.First().OwnerLogin.Equals(Auth.Login!.Login, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(g => g.First().Archived).ThenBy(g => g.First().EventName).ToArray();
+            @if (others.Length == 0)
             {
-                <p><strong>@T["RecoveredTotal", people.Count(u => u.Recovered)]</strong> · @T["ManuallySelected", Selected.Count(u => u.Recovered)]</p>
-                @if (people.Any(u => u.Recovered && u.Eligible)) { <p class="text-muted">@T["VerifyRecovered"]</p> }
-            }
-            <input class="input" placeholder="@T["SearchDirectory"]" aria-label="@T["SearchDirectory"]" @bind="search" @bind:event="oninput" />
-            <div class="admin-nav">
-                <select aria-label="@T["SortUsers"]" @bind="sort">
-                    <option value="recent">@T["LastActive"]</option><option value="new">@T["NewestFirst"]</option>
-                    <option value="name">@T["SortName"]</option><option value="events">@T["MostEvents"]</option>
-                </select>
-                <a class="link" download="bot-users.csv" href="@Csv">@T["ExportCsv"] (@Rows.Count())</a>
-            </div>
-            @if (people.Length == 0)
-            {
-                <p>@T["EmptyDirectory"] <a class="link" href="https://t.me/secret_santa_presents_bot?start=register" target="_blank" rel="noopener">@@secret_santa_presents_bot</a></p>
-            }
-            else if (!Rows.Any()) { <p>@T["NoRecipients"]</p> }
-            @foreach (var u in Rows)
-            {
-                <div class="person" @key="u.Id">
-                    <label class="recipient">
-                        <input type="checkbox" disabled="@(Locked || !u.Eligible)" checked="@audience.Selected(u)"
-                               @onchange="e => Toggle(u, e.Value is true)" />
-                        <span>
-                            <strong>@u.DisplayName @Handle(u)</strong>
-                            @if (u.Recovered) { <span class="recipient-state recovered">@T["RecoveredLabel"]</span> }
-                            <small>@u.Id · @T["EventCount", Count(u)]</small>
-                        </span>
-                    </label>
-                    <button class="link" disabled="@Locked" @onclick="() => ChangeState(u)">
-                        @T[u.Deactivated ? "Reactivate" : "Deactivate"]
-                    </button>
-                    <div class="person-meta">
-                        @if (u.Deactivated) { <span class="recipient-state">@T["Deactivated"]</span> }
-                        @if (u.User is { } chat)
-                        {
-                            @if (!chat.Subscribed) { <span class="recipient-state">@T["Unsubscribed"]</span> }
-                            @if (chat.WriteAccessGrantedAt is { } granted)
-                            {
-                                <p>@T["BotAccessGranted"] · @Stamp(granted) UTC</p>
-                            }
-                        }
-                        else if (u.Lookup is { VerifiedAt: null } lookup)
-                        {
-                            <p>@T[lookup.ChatVisible ? "VisibleAtLookup" : "UnavailableAtLookup"]</p>
-                        }
-                        @if (u.Unavailable != null) { <p class="text-error">@u.Unavailable</p> }
-                        @if ((u.User?.FailedAt ?? u.Lookup?.FailedAt) is DateTime failed)
-                        {
-                            <p class="text-error">@T["LinkFailed"] · @Stamp(failed) UTC · @(u.User?.Failure ?? u.Lookup?.Failure)</p>
-                        }
-                        @if (u.User != null || u.VerifiedAt != null)
-                        {
-                            <details>
-                                <summary>@T["ChatDetails"]</summary>
-                                @if (u.User is { } tracked)
-                                {
-                                    <p>@T["FirstSeen"] · @Stamp(tracked.FirstSeen) UTC</p>
-                                    <p>@T["LastActive"] · @Stamp(tracked.LastSeen) UTC</p>
-                                }
-                                @if (u.VerifiedAt is { } checkedAt)
-                                {
-                                    <p>@T["LastCheck"] · @Stamp(checkedAt) UTC</p>
-                                }
-                                @if (!u.Deactivated && (u.User?.Subscribed ?? true)) { <p>@T["DailyCheck"]</p> }
-                            </details>
-                        }
-                    </div>
-                </div>
-            }
-            <p role="status">@directoryStatus</p>
-            <details><summary>@T["Monthly"]</summary>
-                @foreach (var month in data.Users.GroupBy(u => u.FirstSeen.ToString("yyyy-MM")).OrderByDescending(g => g.Key))
-                {
-                    <p>@month.Key · @month.Count()</p>
-                }
-            </details>
-        </section>
-        <aside class="stack">
-        <section class="section-box" id="announcement">
-            <h2 class="trim">@T["Announcement"]</h2>
-            @if (preview is null)
-            {
-                <textarea class="input" rows="4" aria-label="@T["Announcement"]" placeholder="@T["WriteMessage"]" maxlength="3500" @bind="draft" @bind:event="oninput"></textarea>
-                var outsideSearch = Selected.Count(u => !MatchesSearch(u));
-                @if (outsideSearch > 0)
-                {
-                    <p role="status">@T["OutsideSearch", outsideSearch]</p>
-                }
-                <button class="btn btn-secondary" disabled="@(busy || string.IsNullOrWhiteSpace(draft) || Selected.Length == 0)" @onclick="Preview">@T["PreviewCount", Selected.Length]</button>
+                <p class="admin-empty">@T["NoOtherEvents"]</p>
             }
             else
             {
-                <p class="message-preview">@draft</p>
-                <h3>@T["Recipients"] (@preview.Length)</h3>
-                @if (preview.Any(p => p.Recovered))
-                {
-                    <p class="text-muted">@T["VerifyRecovered"]</p>
-                }
-                <ul class="recipient-list" tabindex="0" aria-label="@T["AnnouncementRecipients"]">
-                    @foreach (var recipient in preview)
+                <ul class="admin-sheet" aria-label="@T["OtherEvents"]">
+                    @foreach (var group in others)
                     {
-                        <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id
-                            @if (recipient.Recovered) { <span class="recipient-state recovered">@T["RecoveredLabel"]</span> }
+                        var party = group.First();
+                        <li class="other-event" @key="group.Key">
+                            <div>
+                                <strong>@party.EventName</strong>
+                                <small>@T["EventHost", party.OwnerLogin]</small>
+                            </div>
+                            @if (party.Archived) { <span class="badge">@T["Archived"]</span> }
+                            <span class="guest-total"><Icon Name="people" /> @group.Count() <span class="sr-only">@T["Guests"]</span></span>
                         </li>
                     }
                 </ul>
-                <div class="audience-bar">
-                    <button class="btn btn-primary" disabled="@busy" @onclick="Confirm">@(busy ? T["Sending"] : T["ConfirmSend", preview.Length])</button>
-                    <button class="link" disabled="@busy" @onclick="() => preview = null">@T["EditSelection"]</button>
-                </div>
             }
-            <p role="status">@status</p>
-        </section>
-        <section class="section-box" id="history">
-            <h2 class="trim">@T["PastGuests"] (@data.History.Length)</h2>
-            <input class="input" aria-label="@T["PastGuests"]" placeholder="@T["SearchDirectory"]" @bind="historySearch" @bind:event="oninput" />
-            @foreach (var person in History)
+        }
+        else if (View == "stats")
+        {
+            <section class="admin-sheet stats" aria-label="@T["BotActivity"]">
+                <div><strong>@data.Users.Length</strong>@T["TrackedChats"]</div>
+                <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>@T["Seen30"]</div>
+                <div><strong>@data.Users.Count(u => u.FirstSeen >= cutoff)</strong>@T["New30"]</div>
+                <div><strong>@Events.Count(g => !g.First().Archived) / @Events.Count()</strong>@T["LiveTotal"]</div>
+            </section>
+            @if (data.Users.Length > 0)
             {
-                <details>
-                    <summary>@@@person.Login · @person.Names · @T["EventCount", person.EventCount]</summary>
-                    @if (person.Lookup is { } lookup)
+                <section class="admin-sheet monthly">
+                    <h2>@T["Monthly"]</h2>
+                    @foreach (var month in data.Users.GroupBy(u => u.FirstSeen.ToString("yyyy-MM")).OrderByDescending(g => g.Key))
                     {
-                        <p>@T["UnverifiedId"] @lookup.TelegramId · @lookup.CheckedAt.ToString("yyyy-MM-dd") UTC</p>
-                        @if (lookup.VerifiedAt is { } checkedAt)
+                        <p><span>@month.Key</span><strong>@month.Count()</strong></p>
+                    }
+                </section>
+            }
+        }
+        else
+        {
+            var rows = Rows.ToArray();
+            var recovered = people.Count(u => u.Recovered);
+            var paused = people.Count(u => u.Deactivated);
+            <section id="directory" class="admin-sheet" aria-label="@T["AnnouncementRecipients"]">
+                <div class="directory-tools">
+                    <div class="directory-search">
+                        <Icon Name="search" />
+                        <input type="search" class="input" placeholder="@T["SearchDirectory"]" aria-label="@T["SearchDirectory"]"
+                               @bind="search" @bind:event="oninput" />
+                    </div>
+                    <button class="admin-icon" aria-label="@T["DirectoryTools"]" title="@T["DirectoryTools"]"
+                            aria-controls="list-options" aria-expanded="@(toolsOpen ? "true" : "false")" @onclick="() => toolsOpen = !toolsOpen">
+                        <Icon Name="settings" />
+                    </button>
+                </div>
+                <div class="list-options" id="list-options" hidden="@(!toolsOpen)">
+                    <select aria-label="@T["SortUsers"]" @bind="sort">
+                        <option value="recent">@T["LastActive"]</option><option value="new">@T["NewestFirst"]</option>
+                        <option value="name">@T["SortName"]</option><option value="events">@T["MostEvents"]</option>
+                    </select>
+                    @if (toolsOpen)
+                    {
+                        <a class="link" download="bot-users.csv" href="@Csv">@T["ExportCsv"] (@rows.Length)</a>
+                    }
+                </div>
+                <div class="people-filters" role="group" aria-label="@T["People"]">
+                    <button aria-pressed="@(filter == Filter.All ? "true" : "false")" @onclick="() => filter = Filter.All">
+                        @T["AllPeople"] <b>@people.Length</b>
+                    </button>
+                    @if (recovered > 0 || filter == Filter.Recovered)
+                    {
+                        <button aria-pressed="@(filter == Filter.Recovered ? "true" : "false")" @onclick="() => filter = Filter.Recovered">
+                            @T["RecoveredPeople"] <b>@recovered</b>
+                        </button>
+                    }
+                    @if (paused > 0 || filter == Filter.Paused)
+                    {
+                        <button aria-pressed="@(filter == Filter.Paused ? "true" : "false")" @onclick="() => filter = Filter.Paused">
+                            @T["PausedPeople"] <b>@paused</b>
+                        </button>
+                    }
+                </div>
+                @if (people.Length == 0)
+                {
+                    <p class="admin-empty">@T["EmptyDirectory"] <a class="link" href="https://t.me/secret_santa_presents_bot?start=register" target="_blank" rel="noopener">@@secret_santa_presents_bot</a></p>
+                }
+                else if (rows.Length == 0) { <p class="admin-empty">@T["NoRecipients"]</p> }
+                @foreach (var u in rows)
+                {
+                    <AdminRecipient @key="u.Id" Person="u" EventCount="Count(u)" Checked="audience.Selected(u)" Locked="Locked"
+                                    OnToggle="include => Toggle(u, include)" OnChangeState="() => ChangeState(u)" />
+                }
+            </section>
+            <div class="admin-dock">
+                <p role="status">@status</p>
+                <div class="admin-selection">
+                    <strong aria-live="polite">@T["SelectedTotal", selected.Length]</strong>
+                    @if (people.Any(u => !u.Recovered && u.Eligible && !audience.Selected(u)))
+                    {
+                        <button class="link" disabled="@Locked" @onclick="audience.SelectSubscribers">@T["SelectSubscribers"]</button>
+                    }
+                    @if (selected.Length > 0)
+                    {
+                        <button class="link" disabled="@Locked" @onclick="ClearAll">@T["ClearAll"]</button>
+                    }
+                </div>
+                <button class="btn" @ref="opener" disabled="@(Locked || selected.Length == 0)" @onclick="Compose">
+                    <Icon Name="write" /> @T["Compose"]
+                </button>
+            </div>
+        }
+
+        @if (composing)
+        {
+            <dialog class="mailing" @ref="dialog" aria-labelledby="announcement-heading">
+                <header>
+                    <h3 id="announcement-heading" tabindex="-1">@T[preview == null ? "Announcement" : "ReviewAnnouncement"]</h3>
+                    <button class="close-mail" data-cancel disabled="@busy" aria-label="@T["ClosePreview"]" @onclick="Close"><Icon Name="close" /></button>
+                </header>
+                <div class="mail-body">
+                    @if (preview is null)
+                    {
+                        var outside = selected.Count(u => !MatchesFilter(u));
+                        <p class="audience-bar"><strong>@T["Recipients"] (@selected.Length)</strong></p>
+                        @if (outside > 0)
                         {
-                            <p>@(lookup.Unavailable ?? T["ChatVisible"].Value) · @Stamp(checkedAt) UTC</p>
+                            <p class="text-error" role="status">@T["OutsideFilter", outside]</p>
                         }
-                        else
-                        {
-                            <p>@T[lookup.ChatVisible ? "VisibleAtLookup" : "UnavailableAtLookup"]</p>
-                        }
+                        <textarea class="input" rows="5" aria-label="@T["Announcement"]" placeholder="@T["WriteMessage"]" maxlength="3500"
+                                  @bind="draft" @bind:event="oninput"></textarea>
                     }
                     else
                     {
-                        <p>@T["NoChat"]</p>
+                        <p class="message-preview">@draft</p>
+                        <strong>@T["Recipients"] (@preview.Length)</strong>
+                        @if (preview.Any(p => p.Recovered))
+                        {
+                            <p class="text-error">@T["VerifyRecovered"]</p>
+                        }
+                        <ul class="recipient-list" aria-label="@T["AnnouncementRecipients"]">
+                            @foreach (var recipient in preview)
+                            {
+                                <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id
+                                    @if (recipient.Recovered) { <span class="recipient-state recovered">@T["RecoveredLabel"]</span> }
+                                </li>
+                            }
+                        </ul>
                     }
-                    <p>@string.Join(", ", data.Members.Where(m => m.Login.Trim().TrimStart('@').Equals(person.Login, StringComparison.OrdinalIgnoreCase)).Select(m => m.EventName))</p>
-                </details>
-            }
-            @if (!History.Any()) { <p>@T["NoRecipients"]</p> }
-        </section>
-        <section class="section-box" id="rosters">
-            <h2 class="trim">@T["EventRoster"]</h2>
-            @if (Unconfirmed > 0) { <p class="text-muted">@T["MissingCount", Unconfirmed]</p> }
-            @foreach (var group in Events)
-            {
-                <details>
-                    <summary>@group.First().EventName · @group.Count() @if (group.First().Archived) { <text> · @T["Archived"]</text> }</summary>
-                    @foreach (var m in group)
+                </div>
+                <div class="mail-actions">
+                    @if (preview is null)
                     {
-                        <p>@m.Name · @@@m.Login · @T[Known(m) ? "BotUser" : "NoChat"]</p>
+                        <button class="link" @onclick="Close">@T["EditSelection"]</button>
+                        <button class="btn btn-secondary" disabled="@(string.IsNullOrWhiteSpace(draft) || selected.Length == 0)" @onclick="Preview">@T["PreviewCount", selected.Length]</button>
                     }
-                </details>
-            }
-        </section>
-        </aside>
-        </div>
+                    else
+                    {
+                        <button class="btn" disabled="@busy" @onclick="Confirm">@(busy ? T["Sending"] : T["ConfirmSend", preview.Length])</button>
+                        <button class="link" disabled="@busy" @onclick="Compose">@T["EditMessage"]</button>
+                    }
+                </div>
+            </dialog>
+        }
     </div>
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+
+    enum Filter { All, Recovered, Paused }
+    Filter filter;
+    bool toolsOpen, composing, focus;
+    ElementReference dialog, opener;
     Dashboard? data;
-    string historySearch = "";
-    IEnumerable<PastParticipant> History => data!.History.Where(p =>
-        $"{p.Names} @{p.Login} {p.Lookup?.TelegramId}".Contains(historySearch.Trim(), StringComparison.OrdinalIgnoreCase));
     string search = "", sort = "recent", draft = "", status = "";
     Recipient[]? preview;
     Recipient[] people = [];
     AnnouncementAudience audience = new();
-    string directoryStatus = "";
     bool Locked => busy || preview != null;
-    int EligibleCount => people.Count(u => u.Eligible);
     Recipient[] Selected => people.Where(audience.Selected).ToArray();
 
     void ClearAll() => audience.Clear(people);
@@ -243,25 +242,26 @@ else
             await Directory.SetDeactivated(Auth, u.Id, !u.Deactivated);
             if (u.Recovered) audience.Toggle(u, false);
             await Refresh();
-            directoryStatus = T[u.Deactivated ? "ReactivatedUser" : "DeactivatedUser", u.DisplayName];
+            status = T[u.Deactivated ? "ReactivatedUser" : "DeactivatedUser", u.DisplayName];
         }
-        catch { directoryStatus = T["ChangeError"]; }
+        catch { status = T["ChangeError"]; }
         finally { busy = false; }
     }
 
     bool busy;
     DateTime cutoff => DateTime.UtcNow.AddDays(-30);
-    IEnumerable<IGrouping<string, Roster>> Events => data!.Members.GroupBy(m => m.EventId).OrderBy(g => g.First().Archived);
-    bool Known(Roster m) => data!.Users.Any(u => Same(u.Username, m));
-    int Unconfirmed => data!.Members.Where(m => !Known(m)).Select(m => m.Login).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-    static bool Same(string? login, Roster m) => m.Login.Trim().TrimStart('@').Equals(login, StringComparison.OrdinalIgnoreCase);
-    int Count(Recipient u) => data!.Members.Count(m => Same(u.Username, m));
+    IEnumerable<IGrouping<string, Roster>> Events => data!.Members.GroupBy(m => m.EventId);
+    Dictionary<string, int> eventCounts = new(StringComparer.OrdinalIgnoreCase);
+    int Count(Recipient u) => u.Username is null ? 0 : eventCounts.GetValueOrDefault(u.Username);
     static string Handle(Recipient u) => u.Username == null ? "" : "@" + u.Username;
     static string Stamp(DateTime? time) => time?.ToString("yyyy-MM-dd HH:mm") ?? "";
-    bool MatchesSearch(Recipient u) => $"{u.DisplayName} {Handle(u)} {u.Id}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase);
+    bool MatchesFilter(Recipient u) =>
+        (filter != Filter.Recovered || u.Recovered) &&
+        (filter != Filter.Paused || u.Deactivated) &&
+        $"{u.DisplayName} {Handle(u)} {u.Id}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase);
     IEnumerable<Recipient> Rows {
         get {
-            var rows = people.Where(MatchesSearch);
+            var rows = people.Where(MatchesFilter);
             return sort switch {
                 "new" => rows.OrderByDescending(u => u.User?.FirstSeen),
                 "name" => rows.OrderBy(u => u.DisplayName),
@@ -278,8 +278,15 @@ else
     readonly CancellationTokenSource lifetime = new();
     int revision;
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (focus && Auth.IsAdmin)
+        {
+            focus = false;
+            if (composing) await Js.InvokeVoidAsync("showRecipientDialog", dialog);
+            else if (View is not ("events" or "stats")) await opener.FocusAsync(preventScroll: true);
+        }
+
         if (firstRender && Auth.IsAdmin)
             _ = Updates.Watch(null, () => InvokeAsync(async () =>
             {
@@ -302,11 +309,33 @@ else
         if (current != revision || !Auth.IsAdmin || lifetime.IsCancellationRequested) return;
         data = dashboard;
         people = Recipient.From(data);
+        eventCounts = data.History.ToDictionary(p => p.Login, p => p.EventCount, StringComparer.OrdinalIgnoreCase);
     }
-    void Preview() {
+
+    void Compose()
+    {
+        if (busy) return;
         status = "";
-        if (!Locked && !string.IsNullOrWhiteSpace(draft) && Selected.Length > 0) preview = Selected;
+        preview = null;
+        composing = focus = true;
     }
+
+    void Close()
+    {
+        if (busy) return;
+        preview = null;
+        composing = false;
+        focus = true;
+    }
+
+    void Preview()
+    {
+        var recipients = Selected;
+        if (!composing || Locked || string.IsNullOrWhiteSpace(draft) || recipients.Length == 0) return;
+        preview = recipients;
+        focus = true;
+    }
+
     async Task Confirm() {
         if (busy || preview is null || !Auth.IsAdmin) return;
         busy = true;
@@ -318,6 +347,6 @@ else
             await Refresh();
         }
         catch { status = T["SendInterrupted"]; }
-        finally { preview = null; busy = false; }
+        finally { busy = false; Close(); }
     }
 }

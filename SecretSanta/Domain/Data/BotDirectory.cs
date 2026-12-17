@@ -9,7 +9,7 @@ public record BotUser(long Id, string? Username, string DisplayName, DateTime Fi
 {
     public bool Eligible => Subscribed && !Deactivated && Unavailable == null;
 }
-public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
+public record Roster(string EventId, string EventName, string OwnerLogin, bool Archived, string Login, string Name);
 public record RosterLookup(string Username, long TelegramId, bool ChatVisible, DateTime CheckedAt,
     bool Deactivated, DateTime? FailedAt, string? Failure, string? Unavailable, DateTime? VerifiedAt);
 public record PastParticipant(string Login, string Names, int EventCount, RosterLookup? Lookup);
@@ -180,7 +180,7 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
         await using var db = await factory.CreateDbContextAsync();
         var users = await db.Database.SqlQueryRaw<BotUser>(
             "SELECT u.*,a.Unavailable,a.VerifiedAt FROM telegram_users u LEFT JOIN chat_availability a ON a.ChatId=u.Id ORDER BY LastSeen DESC").ToArrayAsync();
-        var members = await db.Memberships.Select(m => new Roster(m.EventUid, m.Event.Name,
+        var members = await db.Memberships.Select(m => new Roster(m.EventUid, m.Event.Name, m.Event.OwnerId,
             m.Event.Archived, m.TelegramLogin, m.Name)).ToArrayAsync();
         // A username can change hands. Never create a subscriber or grant access from a lookup.
         var lookups = await db.Database.SqlQueryRaw<RosterLookup>(

@@ -75,17 +75,23 @@ static class SessionChecks
             client.DefaultRequestHeaders.Clear();
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + session.Split(';')[0]);
             var adminPage = await client.GetStringAsync("/admin");
-            Assert(adminPage.Contains("<summary>Chat details</summary>") && !adminPage.Contains("Search keeps your selections.")
+            Assert(adminPage.Contains("Chat details") && !adminPage.Contains("Search keeps your selections.")
                 && !adminPage.Contains("Grouped by event username.") && !adminPage.Contains("currently logged in as"));
             Assert(adminPage.Contains("account-toggle") && adminPage.Contains("class=\"admin-link"));
             Assert(adminPage.Contains(BotWrapper.InviteUrl) && adminPage.Contains("Invite in Telegram"));
-            Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 2 eligible selected"));
-            Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
-                && adminPage.Contains("recipient-state recovered") && adminPage.Contains("Export CSV (4)"));
-            Assert(adminPage.Contains("Unverified ID 123456") && adminPage.Contains("Previous participants (2)"));
+            Assert(adminPage.Contains("Announcement recipients") && WebUtility.HtmlDecode(adminPage).Contains("Selected · 1"));
+            Assert(adminPage.Contains("recipient-state recovered") && adminPage.Contains("Unverified ID 123456")
+                && adminPage.Contains("Sort and export") && adminPage.Contains("admin-dock"));
+            Assert(!adminPage.Contains("Previous participants") && !adminPage.Contains("Events and participants")
+                && !adminPage.Contains("Past gathering") && !adminPage.Contains("Registrations by month")
+                && !adminPage.Contains("<textarea") && !adminPage.Contains("Confirm and send"));
+            Assert((await client.GetStringAsync("/admin?view=events")).Contains("No events by other organizers yet."));
+            var stats = await client.GetStringAsync("/admin?view=stats");
+            Assert(stats.Contains("Registrations by month") && stats.Contains("Tracked chats")
+                && !stats.Contains("previous_guest") && !stats.Contains("Announcement recipients"));
             await directory.SetAvailability(123456, "Bot blocked", DateTime.UtcNow);
             var blocked = await client.GetStringAsync("/admin");
-            Assert(blocked.Contains("Bot blocked") && blocked.Contains("1 of 1 eligible selected"));
+            Assert(blocked.Contains("Bot blocked") && Regex.Matches(blocked, "<input type=\"checkbox\"[^>]*disabled").Count == 3);
             await directory.SetAvailability(123456, null, DateTime.UtcNow);
             var newEvent = await client.GetStringAsync("/NewEvent");
             client.DefaultRequestHeaders.Add("Accept-Language", "uk-UA");
@@ -94,7 +100,8 @@ static class SessionChecks
             var ukHost = WebUtility.HtmlDecode(await client.GetStringAsync(party.EventPath));
             var ukAdmin = WebUtility.HtmlDecode(await client.GetStringAsync("/admin"));
             client.DefaultRequestHeaders.Remove("Accept-Language");
-            Assert(ukAdmin.Contains("Одержувачі оголошення") && ukAdmin.Contains("Деталі чату"));
+            Assert(ukAdmin.Contains("Одержувачі оголошення") && ukAdmin.Contains("Деталі чату")
+                && ukAdmin.Contains("Інші події") && ukAdmin.Contains("Написати") && !ukAdmin.Contains("Попередні учасники"));
             Assert(!newEvent.Contains("seal each letter") && !newEvent.Contains("Sets the postcard text"));
             Assert(WebUtility.HtmlDecode(ukEvent).Contains("Мова повідомлень у Telegram"));
             Assert(ukHost.Contains("Що означають статуси?"));
@@ -137,6 +144,22 @@ static class SessionChecks
                 && boxes.Count(s => !s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => s.Contains("disabled") && !s.Contains("checked")) == 2);
             Assert((await client.GetStringAsync("/")).Contains("test_admin"));
+            var other = SecretSantaEvent.Create("Ordinary event",
+                [new("Owner", "ordinary_owner"), new("Guest", "manual_guest")], new Metadata(JsonDocument.Parse("{}")));
+            await host.Services.GetRequiredService<Persistence>().SaveEvent(other);
+            var joined = SecretSantaEvent.Create("Joined as a guest",
+                [new("Host", "another_host"), new("Guest", "test_admin")], new Metadata(JsonDocument.Parse("{}")));
+            await host.Services.GetRequiredService<Persistence>().SaveEvent(joined);
+            joined.SetArchived(true);
+            await host.Services.GetRequiredService<Persistence>().SaveArchived(joined);
+            var mine = SecretSantaEvent.Create("Also my event",
+                [new("Host", "TEST_ADMIN"), new("Guest", "manual_guest")], new Metadata(JsonDocument.Parse("{}")));
+            await host.Services.GetRequiredService<Persistence>().SaveEvent(mine);
+            var others = WebUtility.HtmlDecode(await client.GetStringAsync("/admin?view=events"));
+            Assert(others.Contains(other.Name) && others.Contains("@ordinary_owner") && others.Contains(joined.Name)
+                && others.Contains("@another_host") && others.Contains("Archived") && !others.Contains(mine.Name)
+                && !others.Contains(party.Name) && !others.Contains("manual_guest") && !others.Contains(other.MatchPath)
+                && !others.Contains("Announcement recipients") && !others.Contains("Send match links"));
             client.DefaultRequestHeaders.Add("RequestVerificationToken", Token(adminPage));
             using var logout = await client.PostAsync("/auth/logout", null);
             Assert(logout.StatusCode == HttpStatusCode.NoContent &&
@@ -144,9 +167,7 @@ static class SessionChecks
             client.DefaultRequestHeaders.Clear();
             Assert(!(await client.GetStringAsync("/admin")).Contains("Announcement recipients"));
 
-            var other = SecretSantaEvent.Create("Ordinary event",
-                [new("Owner", "ordinary_owner"), new("Guest", "manual_guest")], new Metadata(JsonDocument.Parse("{}")));
-            await host.Services.GetRequiredService<Persistence>().SaveEvent(other);
+            Assert(!(await client.GetStringAsync("/admin?view=events")).Contains(other.Name));
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
             client.DefaultRequestHeaders.Add("RequestVerificationToken", Token(page));
             using var secondLogin = await client.PostAsJsonAsync("/auth/telegram", ordinary);
@@ -154,6 +175,9 @@ static class SessionChecks
             var otherSession = secondLogin.Headers.GetValues("Set-Cookie").Single(s => s.StartsWith("__Host-Santa="));
             client.DefaultRequestHeaders.Clear();
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + otherSession.Split(';')[0]);
+            var restricted = await client.GetStringAsync("/admin?view=events");
+            Assert(restricted.Contains("Restricted page") && !restricted.Contains(joined.Name) && !restricted.Contains("@another_host"));
+            Console.WriteLine("Admin views, other organizers, case-insensitive ownership and roster privacy checks passed.");
             foreach (var uid in new[] { other.Uid, party.Uid })
             {
                 var manual = await client.GetStringAsync($"/NewEvent?from={uid}");
