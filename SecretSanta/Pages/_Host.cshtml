@@ -3,18 +3,19 @@
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @{
     Layout = null;
+    Response.Headers.CacheControl = "no-store";
 }
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName">
 <head>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Secret Santa</title>
     <base href="~/"/>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#aad8df"/>
+    <meta name="referrer" content="no-referrer"/>
+    <link rel="preload" href="fonts/berkshire-swash.woff2" as="font" type="font/woff2" crossorigin/>
     <link href="css/main.css" rel="stylesheet" asp-append-version="true" />
 </head>
 <body>
@@ -29,7 +30,7 @@
         An unhandled exception has occurred. See browser dev tools for details.
     </environment>
     <a href="" class="reload">Reload</a>
-    <a class="dismiss">🗙</a>
+    <button class="dismiss" aria-label="Dismiss">×</button>
 </div>
 
 <script>
@@ -88,6 +89,50 @@
     window.addEventListener('storage', e => {
         if (e.key === 'santa-session-changed') location.reload();
     });
+    function showRecipientDialog(dialog) {
+        if (!dialog?.isConnected) return;
+        if (!dialog.open) {
+            dialog.oncancel = event => {
+                event.preventDefault();
+                dialog.querySelector('[data-cancel]').click();
+            };
+            dialog.showModal();
+        }
+        dialog.querySelector('.mail-body').scrollTop = 0;
+        dialog.querySelector('h3').focus({preventScroll: true});
+    }
+    document.addEventListener('toggle', event => {
+        const section = event.target;
+        if (!section.matches?.('.tool-menu details[open]') ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // Reveal just the first guest or setting, keeping its heading on screen.
+        const first = section.querySelector('li, .person-row, .event-settings .text-muted');
+        if (!first) return;
+        const needed = first.getBoundingClientRect().bottom + 16 - window.innerHeight;
+        const room = section.getBoundingClientRect().top - 16;
+        const top = Math.min(needed, room);
+        if (top > 0) window.scrollBy({ top, behavior: 'smooth' });
+    }, true);
+    function focusLetterButton() {
+        document.querySelector('[data-open]')?.focus();
+    }
+    // Conceal the letter locally even when the Blazor connection is slow.
+    function sealLetter() {
+        const letter = document.querySelector('[data-open-letter]');
+        if (letter) {
+            letter.hidden = true;
+            letter.querySelector('[data-hide]').click();
+        }
+    }
+    document.addEventListener('click', event => {
+        const letter = event.target.closest('[data-hide]')?.closest('[data-open-letter]');
+        if (letter) letter.hidden = true;
+    }, true);
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') sealLetter(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) sealLetter(); });
+    window.addEventListener('pagehide', sealLetter);
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
     function mountTelegramLogin() {
         window.onTelegramAuth = user => updateSession('/auth/telegram', user);
         const widget = document.createElement('script');
@@ -95,6 +140,10 @@
         widget.dataset.telegramLogin = 'secret_santa_presents_bot';
         widget.dataset.size = 'large';
         widget.dataset.onauth = 'onTelegramAuth(user)';
+        widget.onerror = () => {
+            const message = document.getElementById('login-error');
+            if (message) message.hidden = false;
+        };
         document.getElementById('telegram-login').replaceChildren(widget);
     }
 </script>

@@ -4,47 +4,48 @@
 @inject MatchLinks Links
 @inject ILogger<ShareMatchLinks> Logger
 @implements IDisposable
+@inject IJSRuntime Js
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 
 <div class="match-links">
+    <button class="action share-action telegram" @ref="opener" @onclick="Open" disabled="@busy"
+            aria-haspopup="dialog" title="Send match links via Telegram after preview">
+        <Icon Name="plane" /><span>@T["Telegram"]</span>
+    </button>
     @if (Archived)
     {
         <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
     }
     <p role="status">@(loadError ?? status)</p>
-    @if (!choosing)
-    {
-        <Button Variant="ButtonVariant.Secondary" OnClick="Open" Disabled="busy">Send match links via Telegram</Button>
-        <p class="text-muted">Review recipients before sending.</p>
-        <div class="audience-bar">
-            <h4>Match status</h4>
-            <button type="button" class="link" disabled="@busy" @onclick="Refresh">Refresh</button>
+    <GuestRoster Members="Party.TelegramUsers" Viewed="@(contacts.Length > 0 ? contacts.Count(c => c.ViewedAt != null) : (int?)null)">
+        <div class="match-progress">
+            <small aria-live="polite">@T["SentCount", contacts.Count(c => c.AttemptedAt != null && c.Failure == null), contacts.Count(c => c.Failure != null)]</small>
+            <button type="button" class="link" disabled="@busy" @onclick="Refresh">@T["RefreshGuests"]</button>
         </div>
         @if (contacts.Length > 0)
         {
-            <p class="match-progress" aria-live="polite">
-                <strong>@contacts.Count(c => c.ViewedAt != null) of @contacts.Length viewed</strong>
-                <span>@contacts.Count(c => c.AttemptedAt != null && c.Failure == null) sent · @contacts.Count(c => c.Failure != null) failed</span>
-            </p>
-            <ul class="match-status-list">
+            <ul class="match-status-list" aria-label="@T["GuestHeading"]">
                 @foreach (var person in contacts)
                 {
                     <li @key="person.Login">
                         <div>
-                            <strong>@person.Name</strong> @@@person.Login
+                            <a class="guest-profile" href="https://t.me/@person.Login" target="_blank" rel="noopener noreferrer">
+                                <strong>@person.Name</strong><span>@@@person.Login</span>
+                            </a>
                             @if (person.ViewedAt is { } viewed)
                             {
-                                <p><span class="match-state viewed">Match viewed</span> @Stamp(viewed)</p>
+                                <p><span class="match-state viewed">@T["MatchViewed"]</span> @Stamp(viewed)</p>
                             }
                             @if (person.AttemptedAt is { } attempt)
                             {
                                 <p>
                                     @if (person.Failure != null)
                                     {
-                                        <span class="match-state failed">Failed</span>
+                                        <span class="match-state failed">@T["LinkFailed"]</span>
                                     }
                                     else
                                     {
-                                        <span class="match-state sent">Sent</span>
+                                        <span class="match-state sent">@T["LinkSent"]</span>
                                     }
                                     @Stamp(attempt)
                                 </p>
@@ -52,114 +53,151 @@
                             }
                             else
                             {
-                                <p><span class="match-state">Not sent</span></p>
+                                <p><span class="match-state">@T["LinkNotSent"]</span></p>
                             }
                             @if (!person.Eligible)
                             {
-                                <p>@(person.Id == null ? "No matching chat" : person.Unavailable ?? "Opted out or deactivated")</p>
+                                <p>@(person.Id == null ? T["NoChat"].Value : person.Unavailable ?? T["OptedOut"].Value)</p>
                             }
                             else if (person.AttemptedAt != null && person.TargetId != person.Id)
                             {
-                                <p>Account changed. Check the username before sending again.</p>
+                                <p>@T["ChangedAccount"]</p>
                             }
                         </div>
                         @if (person.CanRetry)
                         {
-                            <button type="button" class="link" disabled="@busy" aria-label="Retry for @person.Name"
-                                    @onclick="() => Retry(person)">Retry</button>
+                            <button type="button" class="link" disabled="@busy" aria-label="@T["RetryName", person.Name]"
+                                    @onclick="() => Retry(person)">@T["RetryLink"]</button>
                         }
                     </li>
                 }
             </ul>
-            <p class="text-muted">Sent means Telegram accepted the message. Match viewed records the first time the match card appeared on the website. Earlier activity is unavailable.</p>
+            <p class="text-muted">@T["GuestStatusHint"]</p>
         }
-    }
-    else if (preview is null)
+    </GuestRoster>
+
+    @if (choosing)
     {
-        <h4>Who should get the link?</h4>
-        <div class="audience-bar">
-            <strong aria-live="polite">@selected.Count of @contacts.Length participants selected</strong>
-            <button type="button" class="link" @onclick="SelectSubscribers">Select subscribers</button>
-            <button type="button" class="link" @onclick="selected.Clear">Clear</button>
-        </div>
-        @if (contacts.Any(c => c.Recovered && c.Eligible))
-        {
-            <p class="text-muted">Check recovered accounts individually. Username ownership is unverified and Telegram may reject delivery.</p>
-        }
-        <div class="recipient-list">
-            @foreach (var person in contacts)
-            {
-                <label class="recipient" @key="person.Login">
-                    <input type="checkbox" checked="@selected.Contains(person)" disabled="@(!person.Eligible)"
-                           @onchange="e => Select(person, e.Value is true)" />
-                    <span><strong>@person.Name</strong> @@@person.Login
-                        <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? person.Unavailable ?? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
-                        @if (person.ViewedAt != null) { <small>Match already viewed</small> }
-                        @if (person.AttemptedAt != null && person.Failure == null) { <small>Link already sent</small> }
-                    </span>
-                </label>
-            }
-        </div>
-        @if (contacts.Any(c => c.Id is null))
-        {
-            <p class="text-muted">For missing chats, copy the event link above or have participants start the bot.</p>
-        }
-        <div class="audience-bar">
-            <Button OnClick="Review" Disabled="@(selected.Count == 0)">Preview for @selected.Count</Button>
-            <button type="button" class="link" @onclick="Close">Cancel</button>
-        </div>
-    }
-    else
-    {
-        <h4>@(retrying ? "Retry this private message?" : "Private Telegram message")</h4>
-        @if (retrying && preview[0].Recovered)
-        {
-            <p class="text-muted">Recovered account. Verify the username before retrying.</p>
-        }
-        var card = MatchLinks.Message(preview[0], Archived);
-        <div class="postcard-preview">
-            <img src="@MatchPostcard.Image" width="1536" height="1024"
-                 alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
-            <strong>@card.Title</strong>
-            <p>@card.Body</p>
-            <span>@card.Button</span>
-        </div>
-        <strong>Recipients (@preview.Length)</strong>
-        <ul class="recipient-list">
-            @foreach (var person in preview)
-            {
-                <li>@person.Name · @@@person.Login @(person.Recovered ? "· Recovered" : "")
-                    @(person.ViewedAt != null ? "· Match viewed" : "")
-                    @(person.AttemptedAt != null && person.Failure == null ? "· Sent before" : "")</li>
-            }
-        </ul>
-        <div class="audience-bar">
-            @if (retrying)
-            {
-                <button type="button" class="link" disabled="@busy" @onclick="Close">Cancel</button>
-            }
-            else
-            {
-                <button type="button" class="link" disabled="@busy" @onclick="() => preview = null">Edit selection</button>
-            }
-            <Button OnClick="Confirm" Disabled="busy">@(busy ? "Sending…" : $"Confirm and send to {preview.Length}")</Button>
-        </div>
+        <dialog class="mailing" aria-labelledby="mail-title" @ref="dialog">
+            <header>
+                <h3 id="mail-title" tabindex="-1">@(preview is null ? "Who should get the link?" : retrying ? "Retry this private message?" : "Private Telegram message")</h3>
+                <button type="button" data-cancel class="close-mail" aria-label="Close Telegram preview" disabled="@busy" @onclick="Close"><Icon Name="close" /></button>
+            </header>
+            <div class="mail-body" tabindex="0" role="region" aria-label="Telegram recipients">
+                @if (Archived)
+                {
+                    <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
+                }
+                @if (preview is null)
+                {
+                    <div class="audience-bar">
+                        <strong aria-live="polite">@selected.Count of @contacts.Length selected</strong>
+                        <button type="button" class="link" @onclick="SelectSubscribers">Select subscribers</button>
+                        <button type="button" class="link" @onclick="selected.Clear">Clear</button>
+                    </div>
+                    @if (contacts.Any(c => c.Recovered && c.Eligible))
+                    {
+                        <p class="text-muted">Check each recovered username before selecting it. It may belong to someone else.</p>
+                    }
+                    <div class="recipient-list">
+                        @foreach (var person in contacts)
+                        {
+                            <label class="recipient" @key="person.Login">
+                                <input type="checkbox" checked="@selected.Contains(person)" disabled="@(!person.Eligible)"
+                                       @onchange="e => Select(person, e.Value is true)" />
+                                <span><strong>@person.Name</strong> @@@person.Login
+                                    <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? person.Unavailable ?? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
+                                    @if (person.ViewedAt != null) { <small>Match already viewed</small> }
+                                    @if (person.AttemptedAt != null && person.Failure == null) { <small>Link already sent</small> }
+                                </span>
+                            </label>
+                        }
+                    </div>
+                    @if (contacts.Any(c => c.Id is null))
+                    {
+                        <p class="text-muted">For guests without a chat, use Copy match link or ask them to start the bot.</p>
+                    }
+                }
+                else
+                {
+                    @if (retrying && preview[0].Recovered)
+                    {
+                        <p class="text-muted">Recovered account. Verify the username before retrying.</p>
+                    }
+                    var card = MatchLinks.Message(preview[0], Archived);
+                    <div class="postcard-preview">
+                        <img src="@MatchPostcard.Image" width="1536" height="1024"
+                             alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
+                        <strong>@card.Title</strong>
+                        <p>@card.Body</p>
+                        <span>@card.Button</span>
+                    </div>
+                    <strong>Recipients (@preview.Length)</strong>
+                    <ul class="recipient-list" aria-label="Selected participants">
+                        @foreach (var person in preview)
+                        {
+                            <li>@person.Name · @@@person.Login @(person.Recovered ? "· Recovered" : "")
+                                @(person.ViewedAt != null ? "· Match viewed" : "")
+                                @(person.AttemptedAt != null && person.Failure == null ? "· Sent before" : "")</li>
+                        }
+                    </ul>
+                }
+            </div>
+            <div class="mail-actions">
+                @if (preview is null)
+                {
+                    <button type="button" class="link" @onclick="Close">Cancel</button>
+                    <Button OnClick="Review" Disabled="@(selected.Count == 0)">Preview for @selected.Count</Button>
+                }
+                else
+                {
+                    @if (retrying)
+                    {
+                        <button type="button" class="link" disabled="@busy" @onclick="Close">Cancel</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="link" disabled="@busy" @onclick="EditSelection">Edit selection</button>
+                    }
+                    <Button OnClick="Confirm" Disabled="busy">@(busy ? "Sending…" : $"Confirm and send to {preview.Length}")</Button>
+                }
+            </div>
+        </dialog>
     }
 </div>
 
 @code {
-    [Parameter, EditorRequired] public string Uid { get; set; } = "";
-    [Parameter, EditorRequired] public bool Archived { get; set; }
+    [Parameter, EditorRequired] public SecretSantaEvent Party { get; set; } = null!;
+    private string Uid => Party.Uid;
+    private bool Archived => Party.Archived;
+    private string? loadedLanguage;
     private MatchContact[] contacts = [];
     private MatchContact[]? preview;
     private readonly HashSet<MatchContact> selected = [];
+    private ElementReference dialog, opener;
+    private bool focus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        if (choosing) await Js.InvokeVoidAsync("showRecipientDialog", dialog);
+        else await opener.FocusAsync(preventScroll: true);
+    }
+
     private string? status, loadError;
     private bool busy, choosing, retrying;
     private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(20));
 
     private static string Stamp(DateTime date) => date.ToString("dd MMM yyyy · HH:mm 'UTC'");
 
-    protected override Task OnInitializedAsync() => Refresh();
+    protected override async Task OnParametersSetAsync()
+    {
+        // Refresh postcard data in place so a language change doesn't collapse the guest list.
+        if (loadedLanguage == Party.Metadata.Language) return;
+        loadedLanguage = Party.Metadata.Language;
+        await Refresh();
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -186,6 +224,7 @@
         if (contacts.Length == 0) return;
         SelectSubscribers();
         choosing = true;
+        focus = true;
     }
 
     private async Task Refresh()
@@ -221,14 +260,25 @@
 
     private void Review()
     {
-        if (selected.Count > 0 && preview == null) preview = selected.ToArray();
+        if (selected.Count == 0 || preview != null) return;
+        preview = selected.ToArray();
+        focus = true;
     }
 
     private void Close()
     {
+        if (busy) return;
         choosing = retrying = false;
+        focus = true;
         preview = null;
         selected.Clear();
+    }
+
+    private void EditSelection()
+    {
+        if (busy || retrying) return;
+        preview = null;
+        focus = true;
     }
 
     private void Retry(MatchContact person)
@@ -237,6 +287,7 @@
         status = null;
         choosing = retrying = true;
         preview = [person];
+        focus = true;
     }
 
     private async Task Confirm()
@@ -253,7 +304,7 @@
             Logger.LogError("Match link delivery interrupted: {Type}", ex.GetType().Name);
             status = "Delivery interrupted. Some links may already have been sent.";
         }
-        finally { Close(); busy = false; }
+        finally { busy = false; Close(); }
         await Refresh();
     }
 }

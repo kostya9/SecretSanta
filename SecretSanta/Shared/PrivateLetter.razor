@@ -1,0 +1,105 @@
+@using SecretSanta.Domain
+@using SecretSanta.Domain.State
+@inject TelegramAuth Auth
+@inject MatchLinks Links
+@inject ILogger<PrivateLetter> Logger
+@inject IJSRuntime Js
+@implements IDisposable
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
+
+@if (revealed && Party.GetOpponentFor(Auth.Login?.Login) is { } recipient)
+{
+    <section class="content centered reveal" data-open-letter>
+        <p class="eyebrow">@Party.Name</p>
+        <img src="img/opened.svg" class="letter" alt="" />
+        <div class="stationery" @ref="matchCard">
+            <img class="helper" alt="" src="img/santa.svg" />
+            <p>@T["BuyPresentFor"]</p>
+            <h1 @ref="title" tabindex="-1">@recipient.Name</h1>
+            <a class="link" href="https://t.me/@recipient.TelegramLogin" target="_blank" rel="noopener noreferrer">
+                @@@recipient.TelegramLogin
+            </a>
+            @if (Party.Metadata.TryGetPrice(out var limit))
+            {
+                <p>@T["GiftLimit"] · <strong>@limit.Value @limit.Currency</strong></p>
+            }
+        </div>
+        <div class="dock">
+            <button class="btn" data-hide @onclick="Hide"><Icon Name="hide" /> @T["HideMatch"]</button>
+        </div>
+    </section>
+}
+else if (ChildContent is not null)
+{
+    @ChildContent(Open)
+}
+else
+{
+    <section class="content centered reveal">
+        <a class="back" href="@Party.EventPath"><Icon Name="back" /> @T["BackToEvent"]</a>
+        <p class="eyebrow">@Party.Name</p>
+        <img class="letter" src="img/sealed.svg" alt="" />
+        <h1>@T["JustYou"]</h1>
+        <p>@T["PrivateHint"]</p>
+        <small>@T["ViewNotice"]</small>
+        <div class="dock">
+            <button class="btn" data-open @onclick="Open"><Icon Name="lock" /> @T["OpenLetter"]</button>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public SecretSantaEvent Party { get; set; } = default!;
+    [Parameter] public RenderFragment<Action>? ChildContent { get; set; }
+
+    private bool revealed;
+    private bool focus;
+    private ElementReference title, matchCard;
+    private readonly CancellationTokenSource lifetime = new();
+
+    private void Open()
+    {
+        revealed = true;
+        focus = true;
+        StateHasChanged();
+    }
+
+    private void Hide()
+    {
+        revealed = false;
+        focus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        if (!revealed)
+        {
+            await Js.InvokeVoidAsync("focusLetterButton");
+            return;
+        }
+
+        // Sealed links, server prerenders and background tabs do not count as views.
+        var viewer = Auth.Id;
+        try
+        {
+            await title.FocusAsync();
+            var visible = await Js.InvokeAsync<bool>("waitForMatchCard", lifetime.Token, matchCard);
+            if (visible && revealed && !lifetime.IsCancellationRequested && Auth.Id == viewer)
+                await Links.RecordView(Auth, Party.Uid);
+        }
+        catch (OperationCanceledException) { }
+        catch (JSDisconnectedException) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("Could not record match view: {Type}", ex.GetType().Name);
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

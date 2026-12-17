@@ -90,7 +90,9 @@ static class SessionChecks
             Assert(eventPage.Contains(party.MatchPath) && shortPage.Contains(party.MatchPath)
                 && shortPage.Contains("Send match links via Telegram") && !shortPage.Contains("WhoAmISecretSantaFor"));
             Assert((await client.GetStringAsync($"/NewEvent?from={party.ShareSlug}")).Contains("Remove Guest"));
-            Assert(eventPage.Contains("Send match links via Telegram") && eventPage.Contains("Reuse this guest list")
+            Assert(eventPage.Contains("Send match links via Telegram") && !eventPage.Contains("/NewEvent?from=")
+                && Regex.Matches(eventPage, "class=\"roster\"").Count == 1 && eventPage.Contains("match-status-list")
+                && Regex.Matches(eventPage, "href=\"https://t.me/previous_guest\"").Count == 1
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
             await CheckMatchStatus(host.Services, client, auth, directory, party);
             await CheckMatchLinks(host.Services, auth, directory, party);
@@ -122,10 +124,13 @@ static class SessionChecks
                 Assert(manual.Contains("Add Participant") && !manual.Contains("guest-search") && !manual.Contains("past-event")
                     && !manual.Contains("previous_guest") && !manual.Contains("manual_guest") && !manual.Contains("@active"));
             }
+            var inaccessible = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
+            Assert(!Regex.IsMatch(inaccessible, "<button[^>]* data-open") && !inaccessible.Contains("Past gathering") && !inaccessible.Contains("previous_guest"));
             var owned = await client.GetStringAsync($"/{other.Uid}/selected");
             var outsider = await client.GetStringAsync(party.MatchPath);
-            Assert(!outsider.Contains("reveal-box") && !outsider.Contains("previous_guest") && !outsider.Contains(party.Name));
-            Assert((await client.GetStringAsync(other.MatchPath)).Contains("manual_guest"));
+            Assert(!Regex.IsMatch(outsider, "<button[^>]* data-open") && !outsider.Contains("previous_guest") && !outsider.Contains(party.Name));
+            var sealedPage = await client.GetStringAsync(other.MatchPath);
+            Assert(sealedPage.Contains("img/sealed.svg") && !sealedPage.Contains("manual_guest"));
             Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
                 && !owned.Contains("Match status") && !owned.Contains("match-status-list"));
             Console.WriteLine("Admin-only guest search, event-only controls and private roster reuse checks passed.");
@@ -156,8 +161,11 @@ static class SessionChecks
         await links.RecordView(guest, party.Uid);
         var html = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
         var pretty = await client.GetStringAsync(party.MatchPath.ToUpperInvariant());
-        Assert(pretty.Contains("reveal-box") && pretty.Contains("previous_guest") && html.Contains("previous_guest"));
-        Assert(html.Contains("reveal-box") && !html.Contains("match-status-list"));
+        foreach (var letter in new[] { html, pretty })
+        {
+            Assert(letter.Contains("img/sealed.svg") && Regex.IsMatch(letter, "<button[^>]* data-open") && !letter.Contains("match-status-list"));
+            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<section[^>]* data-open-letter") && !letter.Contains("img/opened.svg"));
+        }
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
         Assert(await links.Send(admin, party.Uid, false, initial) == 0);

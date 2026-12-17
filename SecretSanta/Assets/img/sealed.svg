@@ -1,0 +1,13 @@
+<svg aria-hidden="true" class="seal" viewBox="0 0 174 138" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+<path fill="#b48b45" transform="translate(12 36) scale(1)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<path fill="#b48b45" transform="translate(151 17) scale(0.78)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<path fill="#b48b45" transform="translate(162 103) scale(0.66)" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10"/>
+<g transform="rotate(-8 90 69)">
+<rect x="20" y="28" rx="6" width="134" height="91" fill="#ebddbf" stroke="#b3a078"/>
+<path d="m20 115 64-56 69 56" fill="#f2e8cf" stroke="#c6af7c"/>
+<path d="M20 32Q20 28 26 28H148Q154 28 154 33L87 84Z" fill="#fff6dd" stroke="#bba581"/>
+<circle cx="87" cy="80" r="19" fill="#a83627"/>
+<circle cx="87" cy="79" r="15" fill="#c94935" stroke="#ea7953"/>
+<path d="M87 69v20M78 74l18 10m-18 0 18-10m-13-2 4 3 4-3m-8 14 4-3 4 3" stroke="#f5c095" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+</g>
+</svg>

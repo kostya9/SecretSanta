@@ -1,0 +1,35 @@
+@using SecretSanta.Domain
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
+
+<details class="roster">
+    <summary class="action">
+        <Icon Name="people" /><span>@T["GuestHeading"]</span>
+        <span class="tool-count">
+            @if (Viewed is int count)
+            {
+                @T["ViewCount", count, Members.Count()]
+            }
+            else
+            {
+                @Members.Count()
+            }
+        </span>
+        <Icon Name="down" />
+    </summary>
+    @ChildContent
+    @if (Viewed is null)
+    {
+        @foreach (var member in Members)
+        {
+            <a class="person-row" href="https://t.me/@member.TelegramLogin" target="_blank" rel="noopener noreferrer">
+                <strong>@member.Name</strong><span>@@@member.TelegramLogin</span>
+            </a>
+        }
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<SecretSantaMember> Members { get; set; } = [];
+    [Parameter] public int? Viewed { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}
