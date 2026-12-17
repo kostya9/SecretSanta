@@ -55,10 +55,6 @@
                 </label>
             </div>
         }
-        <div class="greeting">
-            <img class="helper" alt="" src="img/santa.svg" />
-            <p class="text-muted">@T["NoMessages"]</p>
-        </div>
         <div class="dock">
             <button type="submit" class="btn" disabled="@(!DetailsValid)"><Icon Name="people" /> @T["ChooseGuests"]</button>
         </div>
@@ -154,8 +150,8 @@
                 </div>
             }
         </div>
-        @if (step == 2 && _members.Count == 0) { <p>@T["AddOne"]</p> }
-        @if (step == 2 && Pending) { <p>@T["Pending"]</p> }
+        @if (step == 2 && _members.Count == 0 && !Pending) { <p>@T["AddOne"]</p> }
+        @if (step == 2 && _members.Count > 0 && Pending) { <p>@T["Pending"]</p> }
         @if (step == 3) { <p class="text-error" role="alert">@_errorText</p> }
         <div class="@(step == 2 ? "dock" : "draw-confirm")">
             @if (step == 2)

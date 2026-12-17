@@ -10,13 +10,9 @@
 
 <div class="match-links">
     <button class="action share-action telegram" @ref="opener" @onclick="Open" disabled="@busy"
-            aria-haspopup="dialog" title="Send match links via Telegram after preview">
+            aria-haspopup="dialog" title="@T["SendLinksHint"]">
         <Icon Name="plane" /><span>@T["Telegram"]</span>
     </button>
-    @if (Archived)
-    {
-        <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
-    }
     <p role="status">@(loadError ?? status)</p>
     <GuestRoster Members="Party.TelegramUsers" Viewed="@(contacts.Length > 0 ? contacts.Count(c => c.ViewedAt != null) : (int?)null)">
         <div class="match-progress">
@@ -81,7 +77,10 @@
             {
                 @InviteHelp
             }
-            <p class="text-muted">@T["GuestStatusHint"]</p>
+            <details class="status-help">
+                <summary>@T["StatusHelp"]</summary>
+                <p class="text-muted">@T["GuestStatusHint"]</p>
+            </details>
         }
     </GuestRoster>
 
@@ -89,24 +88,20 @@
     {
         <dialog class="mailing" aria-labelledby="mail-title" @ref="dialog">
             <header>
-                <h3 id="mail-title" tabindex="-1">@(preview is null ? "Who should get the link?" : retrying ? "Retry this private message?" : "Private Telegram message")</h3>
-                <button type="button" data-cancel class="close-mail" aria-label="Close Telegram preview" disabled="@busy" @onclick="Close"><Icon Name="close" /></button>
+                <h3 id="mail-title" tabindex="-1">@T[preview is null ? "ChooseRecipients" : retrying ? "RetryMessage" : "MessagePreview"]</h3>
+                <button type="button" data-cancel class="close-mail" aria-label="@T["ClosePreview"]" disabled="@busy" @onclick="Close"><Icon Name="close" /></button>
             </header>
-            <div class="mail-body" tabindex="0" role="region" aria-label="Telegram recipients">
-                @if (Archived)
-                {
-                    <p class="text-muted"><strong>Archived event.</strong> This link opens a past draw.</p>
-                }
+            <div class="mail-body" tabindex="0" role="region" aria-label="@T["Recipients"]">
                 @if (preview is null)
                 {
                     <div class="audience-bar">
-                        <strong aria-live="polite">@selected.Count of @contacts.Length selected</strong>
-                        <button type="button" class="link" disabled="@busy" @onclick="SelectSubscribers">Select subscribers</button>
-                        <button type="button" class="link" disabled="@busy" @onclick="selected.Clear">Clear</button>
+                        <strong aria-live="polite">@T["SelectedCount", selected.Count, contacts.Length]</strong>
+                        <button type="button" class="link" disabled="@busy" @onclick="SelectSubscribers">@T["SelectSubscribers"]</button>
+                        <button type="button" class="link" disabled="@busy" @onclick="selected.Clear">@T["ClearAll"]</button>
                     </div>
                     @if (contacts.Any(c => c.Recovered && c.Eligible))
                     {
-                        <p class="text-muted">Check each recovered username before selecting it. It may belong to someone else.</p>
+                        <p class="text-muted">@T["VerifyRecovered"]</p>
                     }
                     <div class="recipient-list">
                         @foreach (var person in contacts)
@@ -115,10 +110,10 @@
                                 <input type="checkbox" checked="@selected.Contains(person)" disabled="@(busy || !person.Eligible)"
                                        @onchange="e => Select(person, e.Value is true)" />
                                 <span><strong>@person.Name</strong> @@@person.Login
-                                    <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? person.Unavailable ?? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
+                                    <small>@(person.Id == null ? T["NoChat"].Value : !person.Eligible ? person.Unavailable ?? T["OptedOut"].Value : T[person.Recovered ? "Recovered" : "Subscribed"].Value)</small>
                                     @if (person.WriteAccessGrantedAt is { } granted) { <small>@T["BotAccessGranted"] · @Stamp(granted)</small> }
-                                    @if (person.ViewedAt != null) { <small>Match already viewed</small> }
-                                    @if (person.AttemptedAt != null && person.Failure == null) { <small>Link already sent</small> }
+                                    @if (person.ViewedAt != null) { <small>@T["MatchViewed"]</small> }
+                                    @if (person.AttemptedAt != null && person.Failure == null) { <small>@T["SentBefore"]</small> }
                                 </span>
                             </label>
                         }
@@ -134,14 +129,18 @@
                 }
                 else
                 {
-                    @if (retrying && preview[0].Recovered)
+                    @if (Archived)
                     {
-                        <p class="text-muted">Recovered account. Verify the username before retrying.</p>
+                        <p><strong>@T["EventArchived"]</strong></p>
+                    }
+                    @if (preview.Any(p => p.Recovered))
+                    {
+                        <p class="text-muted">@T["VerifyRecovered"]</p>
                     }
                     var card = MatchLinks.Message(preview[0], Archived);
                     <div class="postcard-preview">
                         <img src="@MatchPostcard.Image" width="1536" height="1024"
-                             alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
+                             alt="@T["PostcardAlt"]" />
                         <strong>@card.Title</strong>
                         <p class="postcard-body">@card.Body</p>
                         @if (card.Organizer != null || card.Budget != null)
@@ -158,13 +157,15 @@
                         @if (card.Closing != null) { <p>@card.Closing</p> }
                         <span>@card.Button</span>
                     </div>
-                    <strong>Recipients (@preview.Length)</strong>
-                    <ul class="recipient-list" aria-label="Selected participants">
+                    <strong>@T["Recipients"] (@preview.Length)</strong>
+                    <ul class="recipient-list" aria-label="@T["Recipients"]">
                         @foreach (var person in preview)
                         {
-                            <li>@person.Name · @@@person.Login @(person.Recovered ? "· Recovered" : "")
-                                @(person.ViewedAt != null ? "· Match viewed" : "")
-                                @(person.AttemptedAt != null && person.Failure == null ? "· Sent before" : "")</li>
+                            <li>@person.Name · @@@person.Login
+                                @if (person.Recovered) { <text> · @T["RecoveredLabel"]</text> }
+                                @if (person.ViewedAt != null) { <text> · @T["MatchViewed"]</text> }
+                                @if (person.AttemptedAt != null && person.Failure == null) { <text> · @T["SentBefore"]</text> }
+                            </li>
                         }
                     </ul>
                 }
@@ -172,20 +173,20 @@
             <div class="mail-actions">
                 @if (preview is null)
                 {
-                    <button type="button" class="link" @onclick="Close">Cancel</button>
-                    <Button OnClick="Review" Disabled="@(busy || selected.Count == 0)">Preview for @selected.Count</Button>
+                    <button type="button" class="link" @onclick="Close">@T["Cancel"]</button>
+                    <Button OnClick="Review" Disabled="@(busy || selected.Count == 0)">@T["PreviewCount", selected.Count]</Button>
                 }
                 else
                 {
                     @if (retrying)
                     {
-                        <button type="button" class="link" disabled="@busy" @onclick="Close">Cancel</button>
+                        <button type="button" class="link" disabled="@busy" @onclick="Close">@T["Cancel"]</button>
                     }
                     else
                     {
-                        <button type="button" class="link" disabled="@busy" @onclick="EditSelection">Edit selection</button>
+                        <button type="button" class="link" disabled="@busy" @onclick="EditSelection">@T["EditSelection"]</button>
                     }
-                    <Button OnClick="Confirm" Disabled="busy">@(busy ? "Sending…" : $"Confirm and send to {preview.Length}")</Button>
+                    <Button OnClick="Confirm" Disabled="busy">@(busy ? T["Sending"] : T["ConfirmSend", preview.Length])</Button>
                 }
             </div>
         </dialog>
@@ -193,7 +194,7 @@
 </div>
 
 @code {
-    private bool NeedsInviteHelp => contacts.Any(c => c.Id == null || c.Recovered && c.Eligible);
+    private bool NeedsInviteHelp => contacts.Any(c => c.Id == null);
 
     private RenderFragment InviteHelp => @<p class="text-muted">
         @T["MissingChats"]
@@ -285,13 +286,13 @@
         try
         {
             contacts = await Links.Preview(Auth, Uid, Archived);
-            loadError = contacts.Length == 0 ? "This event is unavailable. Refresh the page." : null;
+            loadError = contacts.Length == 0 ? T["GuestLoadError"].Value : null;
         }
         catch (Exception ex)
         {
             contacts = [];
             Logger.LogError("Could not load match link recipients: {Type}", ex.GetType().Name);
-            loadError = "Could not load participants. Please try again.";
+            loadError = T["GuestLoadError"];
         }
         finally { busy = false; }
     }
@@ -349,12 +350,13 @@
         try
         {
             var sent = await Links.Send(Auth, Uid, Archived, recipients);
-            status = $"Sent {sent} of {recipients.Length}. Skipped or failed {recipients.Length - sent}.";
+            status = T["SendResult", sent, recipients.Length];
+            if (sent < recipients.Length) status += " " + T["UnsentCount", recipients.Length - sent];
         }
         catch (Exception ex)
         {
             Logger.LogError("Match link delivery interrupted: {Type}", ex.GetType().Name);
-            status = "Delivery interrupted. Some links may already have been sent.";
+            status = T["SendInterrupted"];
         }
         finally { busy = false; Close(); }
         await Refresh();

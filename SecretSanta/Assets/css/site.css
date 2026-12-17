@@ -120,7 +120,8 @@ footer .link { font-size: .88rem; }
 .postmark::before, .postmark::after { content: " ✦ "; color: var(--gold); margin: 0 .3rem; }
 .invitation .content { gap: .65rem; padding-top: 0; padding-bottom: 1rem; }
 .invitation .btn { margin-block: .35rem .12rem; }
-.invitation small, .reveal small { font-size: .85rem; text-wrap: pretty; max-width: 47ch; }
+.letter-privacy { font-size: .9rem; color: var(--muted); }
+.letter-privacy summary { text-align: center; min-height: 44px; padding-block: .7rem; }
 .facts { font-size: .96rem; color: var(--muted); }
 .facts span { gap: .35rem; }
 .facts .icon { width: 1.12rem; }
@@ -238,7 +239,8 @@ details[open] { padding-bottom: .75rem; }
 .stationery::before { left: 1rem; top: .8rem; }
 .stationery::after { right: 1rem; bottom: .8rem; }
 .stationery .link { font-size: 1.1rem; }
-.notice { background: #fff0bf; padding: .8rem var(--gutter); text-align: center; font-weight: 600; }
+.archive-flag { text-align: center; background: var(--sky); padding-block: .35rem; }
+.archive-flag .badge { margin: 0; }
 @media (prefers-reduced-motion:no-preference) {
     .stationery { animation: unfold .32s ease-out; }
     @keyframes unfold { from { opacity: 0; transform: translateY(-15px) rotate(-2deg); } }
@@ -277,6 +279,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .guest-option > span:last-child { color: var(--red); font-weight: 650; }
 .recipient input:disabled { opacity: .72; }
 .match-links .text-muted { margin-block: .5rem; }
+.tool-menu .status-help summary { min-height: 44px; font-size: .9rem; list-style: revert; color: var(--muted); }
 .audience-bar, .admin-nav { gap: .35rem 1rem; justify-content: space-between; flex-wrap: wrap; }
 .audience-bar { margin: .55rem 0; }
 .audience-bar > strong { width: 100%; }
@@ -296,6 +299,8 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .directory .section-box h2 { margin-top: 0; font-size: 1.48rem; }
 .person { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-block: .65rem; gap: .2rem .6rem; }
 .person-meta { grid-column: 1 / -1; color: var(--muted); }
+.directory .person-meta details { border: 0; font-size: .86rem; }
+.person-meta summary { min-height: 44px; padding-block: .7rem; }
 .person-meta p { font-size: .86rem; }
 .person .link { justify-self: end; }
 .person .recipient { padding: .2rem 0; }

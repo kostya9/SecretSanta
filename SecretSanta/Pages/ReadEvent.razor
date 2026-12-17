@@ -12,10 +12,6 @@
 
 @if (Selected is { } party)
 {
-    @if (party.Archived)
-    {
-        <p class="notice">@T["EventArchived"]</p>
-    }
     <PrivateLetter Party="party" @key="(party.Uid, Auth.Id)" Context="openLetter">
         <div class="welcome event-view">
             <div class="invitation">
@@ -31,7 +27,7 @@
                         }
                     </div>
                     <button class="btn" data-open @onclick="openLetter"><Icon Name="lock" /> @T["OpenLetter"]</button>
-                    <small>@T["OnlyYou"] @T["ViewNotice"]</small>
+                    <LetterPrivacy />
                 </div>
             </div>
             <section class="content tools" aria-labelledby="tools-title">
@@ -131,8 +127,7 @@ else
         try
         {
             await Persistence.SaveLanguage(Auth, party, language);
-            if (party == Selected)
-                languageStatus = language == "uk" ? "Збережено. Повідомлення надходитимуть українською." : "Saved. Messages will be in English.";
+            if (party == Selected) languageStatus = T["Saved"];
         }
         catch
         {

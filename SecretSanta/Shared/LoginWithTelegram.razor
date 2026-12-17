@@ -21,7 +21,7 @@
         }
         else
         {
-            <p>@Localizer["SignInHint"]</p>
+            <p>@Localizer[GuestLink ? "GuestSignIn" : "SignInHint"]</p>
             <div id="telegram-login" aria-label="@Localizer["LoginWithTelegram"]"></div>
             <p id="login-error" role="alert" hidden>@Localizer["WidgetError"]</p>
             <details class="help">
@@ -36,6 +36,8 @@
 </section>
 
 @code {
+    [Parameter] public bool GuestLink { get; set; }
+
     string? MockValue { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

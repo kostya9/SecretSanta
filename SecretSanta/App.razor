@@ -29,7 +29,7 @@
             }
             else
             {
-                <LoginWithTelegram />
+                <LoginWithTelegram GuestLink="@(routeData.PageType == typeof(Pages.ReadEvent) || routeData.PageType == typeof(Pages.WhoAmISecretSantaFor))" />
             }
         </Found>
         <NotFound>
@@ -47,7 +47,7 @@
     @if (Auth.IsLoggedIn)
     {
         <div class="cluster">
-            <span>@Localizer["YouAreLoggedIn"] <b>@@@Auth.Login!.Login</b></span>
+            <b>@@@Auth.Login!.Login</b>
             <button class="link" @onclick="LogOut">@Localizer["LogOut"]</button>
         </div>
     }

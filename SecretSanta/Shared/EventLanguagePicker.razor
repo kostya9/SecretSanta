@@ -1,17 +1,15 @@
-@using System.Globalization
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 
 <div>
-    <label class="form-label" for="event-language">@(Ukrainian ? "Мова повідомлень у Telegram" : "Event language for Telegram")</label>
+    <label class="form-label" for="event-language">@T["TelegramLanguage"]</label>
     <select id="event-language" class="input" disabled="@Disabled" @bind:get="Value" @bind:set="ValueChanged.InvokeAsync">
         <option value="en" lang="en">English</option>
         <option value="uk" lang="uk">Українська</option>
     </select>
-    <small class="text-muted">@(Ukrainian ? "Змінює текст листівки та кнопку для всіх учасників." : "Sets the postcard text and button for everyone in this draw.")</small>
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Value { get; set; } = "en";
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
     [Parameter] public bool Disabled { get; set; }
-    private static bool Ukrainian => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk";
 }
