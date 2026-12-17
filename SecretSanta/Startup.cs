@@ -42,7 +42,9 @@ public class Startup
             opt.GetRequiredService<IStringLocalizerFactory>().Create("SecretSanta", "SecretSanta"));
         var botKey = Configuration.GetValue<string>("DOTNET_BOT_KEY") ??
                      throw new Exception("Expected bot key to be present");
-        services.AddSingleton(p => new BotWrapper(botKey, p.GetRequiredService<BotDirectory>(), p.GetRequiredService<Persistence>(), p.GetRequiredService<ILogger<BotWrapper>>()));
+        services.AddSingleton(p => new BotWrapper(botKey, p.GetRequiredService<BotDirectory>(),
+            p.GetRequiredService<Persistence>(), p.GetRequiredService<ILogger<BotWrapper>>(),
+            p.GetRequiredService<IWebHostEnvironment>().WebRootPath ?? "wwwroot"));
 
         services.AddHttpsRedirection(opt => { opt.RedirectStatusCode = 301; });
 

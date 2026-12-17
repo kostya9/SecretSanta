@@ -56,7 +56,7 @@
                             }
                             @if (!person.Eligible)
                             {
-                                <p>@(person.Id == null ? "No matching chat" : "Opted out or deactivated")</p>
+                                <p>@(person.Id == null ? "No matching chat" : person.Unavailable ?? "Opted out or deactivated")</p>
                             }
                             else if (person.AttemptedAt != null && person.TargetId != person.Id)
                             {
@@ -93,7 +93,7 @@
                     <input type="checkbox" checked="@selected.Contains(person)" disabled="@(!person.Eligible)"
                            @onchange="e => Select(person, e.Value is true)" />
                     <span><strong>@person.Name</strong> @@@person.Login
-                        <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
+                        <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? person.Unavailable ?? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
                         @if (person.ViewedAt != null) { <small>Match already viewed</small> }
                         @if (person.AttemptedAt != null && person.Failure == null) { <small>Link already sent</small> }
                     </span>
@@ -116,7 +116,14 @@
         {
             <p class="text-muted">Recovered account. Verify the username before retrying.</p>
         }
-        <p class="message-preview">@MatchLinks.Message(Uid, Archived)</p>
+        var card = MatchLinks.Message(preview[0].Slug, Archived);
+        <div class="postcard-preview">
+            <img src="@MatchPostcard.Image" width="1536" height="1024"
+                 alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
+            <strong>@card.Title</strong>
+            <p>@card.Body</p>
+            <span>@card.Button</span>
+        </div>
         <strong>Recipients (@preview.Length)</strong>
         <ul class="recipient-list">
             @foreach (var person in preview)

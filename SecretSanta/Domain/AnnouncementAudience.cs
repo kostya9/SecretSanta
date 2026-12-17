@@ -6,7 +6,9 @@ public record Recipient(long Id, string? Username, string DisplayName, BotUser? 
 {
     public bool Recovered => User is null;
     public bool Deactivated => User?.Deactivated ?? Lookup!.Deactivated;
-    public bool Eligible => User?.Eligible ?? !Deactivated;
+    public string? Unavailable => User?.Unavailable ?? Lookup?.Unavailable;
+    public DateTime? VerifiedAt => User?.VerifiedAt ?? Lookup?.VerifiedAt;
+    public bool Eligible => User?.Eligible ?? (!Deactivated && Unavailable == null);
 
     public static Recipient[] From(Dashboard dashboard)
     {

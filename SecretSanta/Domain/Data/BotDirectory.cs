@@ -4,13 +4,14 @@ using SecretSanta.Domain.State;
 namespace SecretSanta.Domain.Data;
 
 public record BotUser(long Id, string? Username, string DisplayName, DateTime FirstSeen,
-    DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed, bool Deactivated)
+    DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed, bool Deactivated,
+    string? Unavailable, DateTime? VerifiedAt)
 {
-    public bool Eligible => Subscribed && !Deactivated;
+    public bool Eligible => Subscribed && !Deactivated && Unavailable == null;
 }
 public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
 public record RosterLookup(string Username, long TelegramId, bool ChatVisible, DateTime CheckedAt,
-    bool Deactivated, DateTime? FailedAt, string? Failure);
+    bool Deactivated, DateTime? FailedAt, string? Failure, string? Unavailable, DateTime? VerifiedAt);
 public record PastParticipant(string Login, string Names, int EventCount, RosterLookup? Lookup);
 public record Dashboard(BotUser[] Users, Roster[] Members, PastParticipant[] History);
 public record GuestSuggestion(string Name, string Login, string PreviousNames, bool Registered, bool Recovered)
@@ -39,6 +40,37 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
             ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username, DisplayName=excluded.DisplayName,
             LastSeen=excluded.LastSeen, Subscribed=CASE WHEN {change} THEN excluded.Subscribed ELSE Subscribed END
             """);
+        await SetAvailability(id, null, now);
+    }
+
+    public async Task SetAvailability(long id, string? unavailable, DateTime checkedAt)
+    {
+        if (id <= 0) return;
+        await using var db = await factory.CreateDbContextAsync();
+        // Ignore unknown accounts. A delayed lookup must not overwrite a newer block.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO chat_availability (ChatId, Unavailable, VerifiedAt)
+            SELECT {id}, {unavailable}, {checkedAt}
+            WHERE EXISTS(SELECT 1 FROM telegram_users WHERE Id={id})
+               OR EXISTS(SELECT 1 FROM roster_lookups WHERE TelegramId={id})
+            ON CONFLICT(ChatId) DO UPDATE SET Unavailable=excluded.Unavailable, VerifiedAt=excluded.VerifiedAt
+            WHERE excluded.VerifiedAt >= chat_availability.VerifiedAt
+            """);
+    }
+
+    public async Task<long[]> DueForCheck(DateTime before, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        return await db.Database.SqlQuery<long>($"""
+            SELECT c.Id AS Value FROM (
+                SELECT Id FROM telegram_users WHERE Subscribed AND NOT Deactivated
+                UNION
+                SELECT r.TelegramId FROM roster_lookups r WHERE NOT r.Deactivated
+                    AND NOT EXISTS(SELECT 1 FROM telegram_users u WHERE u.Id=r.TelegramId)
+            ) c LEFT JOIN chat_availability a ON a.ChatId=c.Id
+            WHERE c.Id>0 AND (a.VerifiedAt IS NULL OR a.VerifiedAt < {before})
+            ORDER BY a.VerifiedAt, c.Id
+            """).ToArrayAsync(token);
     }
 
     public async Task Delivery(long id, string? error)
@@ -90,13 +122,14 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
         if (!auth.IsAdmin) throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync();
         return await db.Database.SqlQuery<long>($"""
-            SELECT Id AS Value FROM telegram_users WHERE Id={id} AND Subscribed=1 AND Deactivated=0
-            UNION ALL
-            SELECT TelegramId AS Value FROM roster_lookups r
+            SELECT {id} AS Value WHERE NOT EXISTS(
+                SELECT 1 FROM chat_availability WHERE ChatId={id} AND Unavailable IS NOT NULL)
+            AND (EXISTS(SELECT 1 FROM telegram_users WHERE Id={id} AND Subscribed=1 AND Deactivated=0)
+            OR EXISTS(SELECT 1 FROM roster_lookups r
             WHERE {manuallyRecovered} AND TelegramId={id} AND Deactivated=0
               AND NOT EXISTS (SELECT 1 FROM telegram_users WHERE Id={id})
               AND EXISTS (SELECT 1 FROM santa_event_membership m
-                          WHERE r.Username = ltrim(trim(m.telegram_login), '@') COLLATE NOCASE)
+                          WHERE r.Username = ltrim(trim(m.telegram_login), '@') COLLATE NOCASE)))
             """).AnyAsync();
     }
 
@@ -131,11 +164,12 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
         if (!auth.IsAdmin) throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync();
         var users = await db.Database.SqlQueryRaw<BotUser>(
-            "SELECT * FROM telegram_users ORDER BY LastSeen DESC").ToArrayAsync();
+            "SELECT u.*,a.Unavailable,a.VerifiedAt FROM telegram_users u LEFT JOIN chat_availability a ON a.ChatId=u.Id ORDER BY LastSeen DESC").ToArrayAsync();
         var members = await db.Memberships.Select(m => new Roster(m.EventUid, m.Event.Name,
             m.Event.Archived, m.TelegramLogin, m.Name)).ToArrayAsync();
         // A username can change hands. Never create a subscriber or grant access from a lookup.
-        var lookups = await db.Database.SqlQueryRaw<RosterLookup>("SELECT * FROM roster_lookups")
+        var lookups = await db.Database.SqlQueryRaw<RosterLookup>(
+            "SELECT r.*,a.Unavailable,a.VerifiedAt FROM roster_lookups r LEFT JOIN chat_availability a ON a.ChatId=r.TelegramId")
             .ToDictionaryAsync(x => x.Username, StringComparer.OrdinalIgnoreCase);
         var history = members.GroupBy(m => m.Login.Trim().TrimStart('@'), StringComparer.OrdinalIgnoreCase)
             .Select(g => new PastParticipant(g.Key, string.Join(" / ", g.Select(m => m.Name).Distinct().Order()),

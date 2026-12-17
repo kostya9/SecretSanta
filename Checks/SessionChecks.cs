@@ -51,6 +51,8 @@ static class SessionChecks
             client.BaseAddress = new Uri("https://localhost");
             using var guest = await client.GetAsync("/admin");
             var page = await guest.Content.ReadAsStringAsync();
+            var anonymousMatch = await client.GetStringAsync(party.MatchPath);
+            Assert(anonymousMatch.Contains("id=\"telegram-login\"") && !anonymousMatch.Contains("previous_guest"));
             Assert(page.Contains("id=\"telegram-login\"") && !page.Contains("Announcement recipients"));
             var csrfCookie = guest.Headers.GetValues("Set-Cookie").Single(s => s.Contains("Antiforgery")).Split(';')[0];
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
@@ -69,12 +71,20 @@ static class SessionChecks
             Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
                 && adminPage.Contains("recipient-state recovered") && adminPage.Contains("Export CSV (4)"));
             Assert(adminPage.Contains("Unverified ID 123456") && adminPage.Contains("Previous participants (2)"));
+            await directory.SetAvailability(123456, "Bot blocked", DateTime.UtcNow);
+            var blocked = await client.GetStringAsync("/admin");
+            Assert(blocked.Contains("Bot blocked") && blocked.Contains("1 of 1 eligible selected"));
+            await directory.SetAvailability(123456, null, DateTime.UtcNow);
             var newEvent = await client.GetStringAsync("/NewEvent");
             Assert(newEvent.Contains("Past gathering (2)") && newEvent.Contains("guest-search")
                 && newEvent.Contains("previous_guest") && newEvent.Contains("@active") && !newEvent.Contains("123456"));
             var reused = await client.GetStringAsync($"/NewEvent?from={party.Uid}");
             Assert(reused.Contains("Added 1.") && reused.Contains("Remove Guest"));
             var eventPage = await client.GetStringAsync($"/{party.Uid}/selected");
+            var shortPage = await client.GetStringAsync(party.EventPath);
+            Assert(eventPage.Contains(party.MatchPath) && shortPage.Contains(party.MatchPath)
+                && shortPage.Contains("Send match links via Telegram") && !shortPage.Contains("WhoAmISecretSantaFor"));
+            Assert((await client.GetStringAsync($"/NewEvent?from={party.ShareSlug}")).Contains("Remove Guest"));
             Assert(eventPage.Contains("Send match links via Telegram") && eventPage.Contains("Reuse this guest list")
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
             await CheckMatchStatus(host.Services, client, auth, directory, party);
@@ -108,6 +118,9 @@ static class SessionChecks
                     && !manual.Contains("previous_guest") && !manual.Contains("manual_guest") && !manual.Contains("@active"));
             }
             var owned = await client.GetStringAsync($"/{other.Uid}/selected");
+            var outsider = await client.GetStringAsync(party.MatchPath);
+            Assert(!outsider.Contains("reveal-box") && !outsider.Contains("previous_guest") && !outsider.Contains(party.Name));
+            Assert((await client.GetStringAsync(other.MatchPath)).Contains("manual_guest"));
             Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
                 && !owned.Contains("Match status") && !owned.Contains("match-status-list"));
             Console.WriteLine("Admin-only guest search, event-only controls and private roster reuse checks passed.");
@@ -137,6 +150,8 @@ static class SessionChecks
         guest.UpdateLogin(new(987), new("outsider"));
         await links.RecordView(guest, party.Uid);
         var html = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
+        var pretty = await client.GetStringAsync(party.MatchPath.ToUpperInvariant());
+        Assert(pretty.Contains("reveal-box") && pretty.Contains("previous_guest") && html.Contains("previous_guest"));
         Assert(html.Contains("reveal-box") && !html.Contains("match-status-list"));
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
@@ -174,7 +189,7 @@ static class SessionChecks
     private static async Task CheckMatchLinks(IServiceProvider services, TelegramAuth admin,
         BotDirectory directory, SecretSantaEvent previous)
     {
-        var messages = new List<(long Id, string Text)>();
+        var messages = new List<(long Id, MatchPostcard Card)>();
         var links = new MatchLinks(services.GetRequiredService<IDbContextFactory<SqliteDbContext>>(),
             (id, text) => { messages.Add((id, text)); return Task.FromResult<string?>(null); });
         var ordinary = new TelegramAuth();
@@ -198,11 +213,17 @@ static class SessionChecks
         var subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
         var recovered = contacts.Single(p => p.Eligible && p.Recovered);
         Assert(subscriber.Id == 100 && recovered.Id == 123456 && contacts.Count(p => p.Id is null) == 2);
+        await directory.SetAvailability(100, "Bot blocked", DateTime.UtcNow);
+        Assert((await links.Preview(admin, party.Uid, false)).Single(p => p.Id == 100)
+            is { Unavailable: "Bot blocked", Eligible: false });
+        Assert(await links.Send(admin, party.Uid, false, [subscriber]) == 0 && messages.Count == 0);
+        await directory.SetAvailability(100, null, DateTime.UtcNow);
         Assert(await links.Send(admin, previous.Uid, false, [subscriber]) == 0);
         Assert(await links.Send(admin, party.Uid, false, [subscriber, subscriber]) == 1);
         var msg = messages.Single();
-        Assert(msg.Id == 100 && msg.Text.EndsWith($"/{party.Uid}/WhoAmISecretSantaFor")
-            && party.TelegramUsers.All(p => !msg.Text.Contains(p.Name, StringComparison.OrdinalIgnoreCase)));
+        Assert(msg.Id == 100 && msg.Card.Url == $"https://santa.sharovarskyi.com{party.MatchPath}"
+            && msg.Card.Button.Contains("Open my letter") && !msg.Card.Caption.Contains("https://")
+            && party.TelegramUsers.All(p => !msg.Card.Caption.Contains(p.Name, StringComparison.OrdinalIgnoreCase)));
         await directory.Observe(100, "active", "Active", "/stop");
         Assert(await links.Send(admin, party.Uid, false, contacts) == 1 && messages.Last().Id == recovered.Id);
         await directory.SetDeactivated(admin, recovered.Id!.Value, true);
@@ -220,7 +241,7 @@ static class SessionChecks
         await persistence.SaveArchived(party);
         Assert(await links.Send(admin, party.Uid, false, contacts) == 0 && messages.Count == 2);
         var archived = await links.Preview(admin, party.Uid, true);
-        Assert(await links.Send(admin, party.Uid, true, archived) == 1 && messages.Last().Text.Contains("past Secret Santa draw"));
+        Assert(await links.Send(admin, party.Uid, true, archived) == 1 && messages.Last().Card.Body.Contains("Christmas past"));
         Console.WriteLine("Event recipients, simulated delivery, opt-outs, renames, conflicts and archive checks passed.");
     }
 

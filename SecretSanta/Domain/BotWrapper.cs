@@ -4,6 +4,7 @@ using System.Text.Json;
 using SecretSanta.Domain.Data;
 using SecretSanta.Domain.State;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
@@ -18,14 +19,17 @@ public class BotWrapper : IDisposable
     private readonly BotDirectory _directory;
     private readonly Persistence _persistence;
     private readonly ILogger<BotWrapper> _log;
+    private readonly TelegramPostcards _postcards;
 
-    public BotWrapper(string botKey, BotDirectory directory, Persistence persistence, ILogger<BotWrapper> log)
+    public BotWrapper(string botKey, BotDirectory directory, Persistence persistence, ILogger<BotWrapper> log,
+        string webRoot = "wwwroot")
     {
         _directory = directory;
         _botKey = botKey;
         _persistence = persistence;
         _log = log;
         _bot = new TelegramBotClient(botKey);
+        _postcards = new TelegramPostcards(_bot, webRoot);
         _stopCts = new CancellationTokenSource();
     }
 
@@ -33,7 +37,7 @@ public class BotWrapper : IDisposable
     {
         var updateReceiver = new QueuedUpdateReceiver(_bot, new ReceiverOptions
         {
-            AllowedUpdates = new[] { UpdateType.Message }
+            AllowedUpdates = new[] { UpdateType.Message, UpdateType.MyChatMember }
         });
 
         Task.Run(async () =>
@@ -44,10 +48,74 @@ public class BotWrapper : IDisposable
                 catch (Exception ex) { _log.LogError("Bot update failed: {Type}", ex.GetType().Name); }
             }
         }, _stopCts.Token);
+        _ = CheckChats(_stopCts.Token);
+    }
+
+    private async Task CheckChats(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
+        try
+        {
+            do
+            {
+                try
+                {
+                    var ids = await _directory.DueForCheck(DateTime.UtcNow.AddDays(-1), token);
+                    var botId = _bot.BotId ?? (await _bot.GetMeAsync(token)).Id;
+                    foreach (var id in ids)
+                    {
+                        await Task.Delay(350, token);
+                        var started = DateTime.UtcNow;
+                        try
+                        {
+                            // Ask only about the bot's membership. Never send a test message.
+                            var member = await _bot.GetChatMemberAsync(id, botId, token);
+                            await RecordMembership(id, member.Status, started);
+                        }
+                        catch (ApiRequestException ex) when (UnavailableReason(ex) != null)
+                        {
+                            await _directory.SetAvailability(id, UnavailableReason(ex), started);
+                        }
+                        catch (ApiRequestException ex) when (ex.ErrorCode == 400)
+                        {
+                            _log.LogWarning("Telegram returned an inconclusive chat check (400)");
+                        }
+                    }
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    // Rate limits or outages leave previous states intact. Retry on the next tick.
+                    _log.LogWarning("Telegram chat checks paused until next run ({Type})", ex.GetType().Name);
+                }
+            } while (await timer.WaitForNextTickAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private Task RecordMembership(long id, ChatMemberStatus status, DateTime checkedAt) => status switch
+    {
+        ChatMemberStatus.Kicked => _directory.SetAvailability(id, "Bot blocked", checkedAt),
+        ChatMemberStatus.Left => _directory.SetAvailability(id, "Chat unavailable", checkedAt),
+        ChatMemberStatus.Member => _directory.SetAvailability(id, null, checkedAt),
+        _ => Task.CompletedTask
+    };
+
+    private static string? UnavailableReason(ApiRequestException ex)
+    {
+        if (ex.ErrorCode is not (400 or 403)) return null;
+        if (ex.Message.Contains("deactivated", StringComparison.OrdinalIgnoreCase)) return "Account deactivated";
+        if (ex.Message.Contains("blocked by", StringComparison.OrdinalIgnoreCase)) return "Bot blocked";
+        return ex.ErrorCode == 403 || ex.Message.Contains("chat not found", StringComparison.OrdinalIgnoreCase)
+            ? "Chat unavailable" : null;
     }
 
     private async Task OnNewTelegramMessage(Update update)
     {
+        if (update.MyChatMember is { Chat.Type: ChatType.Private } change)
+        {
+            await RecordMembership(change.Chat.Id, change.NewChatMember.Status, DateTime.UtcNow);
+            return;
+        }
         var message = update.Message;
 
         if (message?.Chat.Type != ChatType.Private || message.From is not { IsBot: false } sender) return;
@@ -111,14 +179,22 @@ public class BotWrapper : IDisposable
         }
     }
 
-    internal Task<string?> SendLink(long id, string text) => Send(id, text, disablePreview: true);
+    internal Task<string?> SendLink(long id, MatchPostcard card) =>
+        TrySend(id, () => _postcards.Send(id, card));
 
-    private async Task<string?> Send(long id, string text, bool disablePreview = false)
+    private Task<string?> Send(long id, string text) =>
+        TrySend(id, () => _bot.SendTextMessageAsync(new ChatId(id), text));
+
+    private async Task<string?> TrySend(long id, Func<Task> send)
     {
+        var started = DateTime.UtcNow;
         string? error = null;
-        try { await _bot.SendTextMessageAsync(new ChatId(id), text, disableWebPagePreview: disablePreview); }
-        catch (Telegram.Bot.Exceptions.ApiRequestException ex)
+        try { await send(); }
+        catch (IOException) { error = "Couldn’t load the postcard image."; }
+        catch (ApiRequestException ex)
         {
+            if (UnavailableReason(ex) is { } reason)
+                await _directory.SetAvailability(id, reason, started);
             // Store only a safe explanation. Raw exceptions may contain the request URL.
             error = ex.ErrorCode switch
             {

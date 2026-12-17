@@ -1,4 +1,5 @@
-@page "/{Uid}/selected"
+@page "/{EventKey}/selected"
+@page "/e/{EventKey}"
 
 @using SecretSanta.Domain.Data
 @using SecretSanta.Domain.State
@@ -10,6 +11,8 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
+@if (Selected is not null)
+{
 <div class="animate-in">
     <h2 class="page-title">@Name</h2>
 
@@ -36,7 +39,7 @@
         </div>
         @if (TelegramAuth.IsAdmin && IsOwner)
         {
-            <ShareMatchLinks @key="(Uid, Selected.Archived)" Uid="@Uid" Archived="Selected.Archived" />
+            <ShareMatchLinks @key="(Selected.Uid, Selected.Archived)" Uid="@Selected.Uid" Archived="Selected.Archived" />
         }
     </div>
 
@@ -45,7 +48,7 @@
         <h3 class="section-title">Participants (@Members.Count())</h3>
         @if (TelegramAuth.IsAdmin && IsOwner)
         {
-            <p class="audience-bar"><NavLink class="link" href="@($"/NewEvent?from={Uri.EscapeDataString(Uid)}")">Reuse this guest list in a new event</NavLink></p>
+            <p class="audience-bar"><NavLink class="link" href="@($"/NewEvent?from={Selected.ShareSlug}")">Reuse this guest list in a new event</NavLink></p>
         }
 
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
@@ -91,19 +94,20 @@
         </div>
     }
 </div>
+}
 
 @code {
 
     [Parameter]
-    public string Uid { get; set; }
+    public string EventKey { get; set; } = "";
 
     private bool _copied;
 
     private IEnumerable<SecretSantaMember> Members => Selected?.TelegramUsers ?? Array.Empty<SecretSantaMember>();
 
-    private bool IsOwner => Selected?.IsOwner(TelegramAuth.Login.Login) ?? false;
+    private bool IsOwner => TelegramAuth.Login is { } login && Selected?.IsOwner(login.Login) == true;
 
-    private SecretSantaEvent Selected { get; set; }
+    private SecretSantaEvent? Selected { get; set; }
 
     private bool TryGetPrice([NotNullWhen(true)] out MaxPrice? price)
     {
@@ -113,14 +117,15 @@
 
     private async Task SetArchived(ChangeEventArgs args)
     {
-        var archived = (bool)args.Value;
+        if (Selected is null || !IsOwner || args.Value is not bool archived) return;
         Selected.SetArchived(archived);
         await Persistence.SaveArchived(Selected);
     }
 
     protected override void OnParametersSet()
     {
-        Selected = SantaEvents.Events.FirstOrDefault(e => e.Uid == Uid);
+        _copied = false;
+        Selected = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
         if (Selected == null)
         {
             Navigation.NavigateTo("/");
@@ -128,7 +133,7 @@
         base.OnParametersSet();
     }
 
-    private string RelativeOpponentUrl => $"/{Uid}/WhoAmISecretSantaFor";
+    private string RelativeOpponentUrl => Selected?.MatchPath ?? "/";
     private string OpponentUrl => Navigation.ToAbsoluteUri(RelativeOpponentUrl).ToString();
     private string Name => Selected?.Name ?? string.Empty;
 
