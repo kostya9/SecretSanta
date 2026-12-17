@@ -284,6 +284,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 
 /* Administrator */
 .directory { max-width: 74rem; }
+.directory .invite-bot { width: auto; min-height: 44px; padding: .55rem .85rem; }
 .admin-jumps { justify-content: flex-start; gap: 0 1rem; }
 .stats, .admin-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0,1fr); align-items: start; }
 .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
@@ -429,6 +430,7 @@ body:has(.mailing[open]) { overflow: hidden; }
 .match-state.viewed { background: #e5f1e9; color: #28583f; }
 .postcard-preview {
     max-width: 24rem;
+    overflow-wrap: anywhere;
     margin: 1rem auto;
     border-radius: 1rem;
     overflow: hidden;
@@ -439,6 +441,7 @@ body:has(.mailing[open]) { overflow: hidden; }
 .postcard-preview img { width: 100%; height: auto; display: block; }
 .postcard-preview strong { display: block; margin: .85rem 1rem .4rem; }
 .postcard-preview p { margin: 0 1rem .95rem; }
+.postcard-preview .postcard-body { white-space: pre-line; }
 .postcard-preview span {
     display: block;
     text-align: center;

@@ -6,6 +6,8 @@
 @inject TelegramAuth Auth
 @inject BotDirectory Directory
 @inject BotWrapper Bot
+@inject LiveUpdates Updates
+@implements IDisposable
 
 @if (!Auth.IsAdmin)
 {
@@ -18,7 +20,16 @@ else if (data is null)
 else
 {
     <div class="directory content">
-        <div class="admin-nav"><h1>Bot activity</h1><button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button></div>
+        <div class="admin-nav">
+            <h1>Bot activity</h1>
+            <div class="cluster">
+                <a class="btn btn-secondary invite-bot" href="@BotWrapper.InviteUrl" target="_blank" rel="noopener noreferrer">
+                    <Icon Name="plane" /> Invite in Telegram
+                </a>
+                <button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button>
+            </div>
+        </div>
+        <p class="text-muted">The bot owner can invite up to 10 people at a time. New chats appear here automatically when Telegram grants access.</p>
         <nav class="cluster admin-jumps" aria-label="Admin sections">
             <a class="link" href="/admin#directory">Recipients</a>
             <a class="link" href="/admin#announcement">Message</a>
@@ -56,7 +67,7 @@ else
             </div>
             @if (people.Length == 0)
             {
-                <p>To appear here, participants need to message
+                <p>Guests appear here when Telegram grants messaging access or they message
                     <a class="link" href="https://t.me/secret_santa_presents_bot?start=register" target="_blank" rel="noopener">the Santa bot</a>
                     privately. Older event rosters are listed separately below.</p>
             }
@@ -81,6 +92,10 @@ else
                         @if (u.User is { } chat)
                         {
                             @if (!chat.Subscribed) { <span class="recipient-state">Opted out</span> }
+                            @if (chat.WriteAccessGrantedAt is { } granted)
+                            {
+                                <p>Messaging access granted · @Stamp(granted) UTC</p>
+                            }
                             <p>First @Stamp(chat.FirstSeen) · Last @Stamp(chat.LastSeen) UTC</p>
                         }
                         else if (u.Lookup is { VerifiedAt: null } lookup)
@@ -245,9 +260,32 @@ else
         "Telegram ID,Name,Username,First seen UTC,Last active UTC,Events,Subscribed,Deactivated,Source,Chat status,Checked UTC\r\n" +
         string.Join("\r\n", Rows.Select(u => $"{u.Id},{Cell(u.DisplayName)},{Cell(u.Username ?? "")},{Stamp(u.User?.FirstSeen)},{Stamp(u.User?.LastSeen)},{Count(u)},{u.User?.Subscribed},{u.Deactivated},{(u.Recovered ? "Recovered" : "Bot chat")},{u.Unavailable ?? (u.VerifiedAt.HasValue ? "Chat visible" : "Unchecked")},{Stamp(u.VerifiedAt)}"))));
     protected override Task OnInitializedAsync() => Refresh();
+    readonly CancellationTokenSource lifetime = new();
+    int revision;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && Auth.IsAdmin)
+            _ = Updates.Watch(null, () => InvokeAsync(async () =>
+            {
+                if (lifetime.IsCancellationRequested || !Auth.IsAdmin) return;
+                await Refresh();
+                if (!lifetime.IsCancellationRequested) StateHasChanged();
+            }), lifetime.Token);
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+
     async Task Refresh() {
         if (!Auth.IsAdmin) return;
-        data = await Directory.Read(Auth);
+        var current = ++revision;
+        var dashboard = await Directory.Read(Auth);
+        if (current != revision || !Auth.IsAdmin || lifetime.IsCancellationRequested) return;
+        data = dashboard;
         people = Recipient.From(data);
     }
     void Preview() {

@@ -5,7 +5,7 @@ namespace SecretSanta.Domain.Data;
 
 public record BotUser(long Id, string? Username, string DisplayName, DateTime FirstSeen,
     DateTime LastSeen, DateTime? FailedAt, string? Failure, bool Subscribed, bool Deactivated,
-    string? Unavailable, DateTime? VerifiedAt)
+    string? Unavailable, DateTime? VerifiedAt, DateTime? WriteAccessGrantedAt = null)
 {
     public bool Eligible => Subscribed && !Deactivated && Unavailable == null;
 }
@@ -25,30 +25,43 @@ public record GuestSuggestion(string Name, string Login, string PreviousNames, b
     }
 }
 
-public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfiguration config)
+public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfiguration config, LiveUpdates? live = null)
 {
-    public async Task Observe(long id, string? username, string name, string? command)
+    public async Task Observe(long id, string? username, string name, string? command,
+        DateTime? writeAccessGrantedAt = null)
     {
         await using var db = await factory.CreateDbContextAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var now = DateTime.UtcNow;
         var enabled = command != "/stop";
         var change = command is "/start" or "/stop";
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO telegram_users (Id,Username,DisplayName,FirstSeen,LastSeen,Subscribed,Deactivated)
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO telegram_users (Id,Username,DisplayName,FirstSeen,LastSeen,Subscribed,Deactivated,WriteAccessGrantedAt)
             VALUES ({id},{username},{name},{now},{now},{enabled},
-                EXISTS(SELECT 1 FROM roster_lookups WHERE TelegramId={id} AND Deactivated=1))
+                EXISTS(SELECT 1 FROM roster_lookups WHERE TelegramId={id} AND Deactivated=1),{writeAccessGrantedAt})
             ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username, DisplayName=excluded.DisplayName,
+            WriteAccessGrantedAt=coalesce(excluded.WriteAccessGrantedAt, WriteAccessGrantedAt),
             LastSeen=excluded.LastSeen, Subscribed=CASE WHEN {change} THEN excluded.Subscribed ELSE Subscribed END
+            WHERE excluded.WriteAccessGrantedAt IS NULL OR WriteAccessGrantedAt IS NULL
+                OR excluded.WriteAccessGrantedAt > WriteAccessGrantedAt
             """);
-        await SetAvailability(id, null, now);
+        if (changed == 0) return;
+        await SetAvailability(db, id, null, writeAccessGrantedAt ?? now);
+        await transaction.CommitAsync();
+        live?.DirectoryChanged();
     }
 
     public async Task SetAvailability(long id, string? unavailable, DateTime checkedAt)
     {
         if (id <= 0) return;
         await using var db = await factory.CreateDbContextAsync();
+        if (await SetAvailability(db, id, unavailable, checkedAt) > 0) live?.DirectoryChanged();
+    }
+
+    private static Task<int> SetAvailability(SqliteDbContext db, long id, string? unavailable, DateTime checkedAt)
+    {
         // Ignore unknown accounts. A delayed lookup must not overwrite a newer block.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO chat_availability (ChatId, Unavailable, VerifiedAt)
             SELECT {id}, {unavailable}, {checkedAt}
             WHERE EXISTS(SELECT 1 FROM telegram_users WHERE Id={id})
@@ -81,6 +94,7 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
             $"UPDATE telegram_users SET FailedAt={failed}, Failure={error} WHERE Id={id}") == 0)
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE roster_lookups SET FailedAt={failed}, Failure={error} WHERE TelegramId={id}");
+        live?.DirectoryChanged();
     }
 
     public async Task<bool> AuthorizeVerifiedLogin(long id, string username)
@@ -115,6 +129,7 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE telegram_users SET Deactivated={deactivated} WHERE Id={id}");
         await transaction.CommitAsync();
+        live?.DirectoryChanged();
     }
 
     public async Task<bool> CanAnnounce(TelegramAuth auth, long id, bool manuallyRecovered = false)

@@ -13,6 +13,8 @@ namespace SecretSanta.Domain;
 
 public class BotWrapper : IDisposable
 {
+    public const string InviteUrl = "https://t.me/botinvite/secret_santa_presents_bot";
+
     private TelegramBotClient _bot;
     private readonly CancellationTokenSource _stopCts;
     private readonly string _botKey;
@@ -44,7 +46,7 @@ public class BotWrapper : IDisposable
         {
             await foreach (var message in updateReceiver.WithCancellation(_stopCts.Token))
             {
-                try { await OnNewTelegramMessage(message); }
+                try { await HandleUpdate(message); }
                 catch (Exception ex) { _log.LogError("Bot update failed: {Type}", ex.GetType().Name); }
             }
         }, _stopCts.Token);
@@ -109,7 +111,7 @@ public class BotWrapper : IDisposable
             ? "Chat unavailable" : null;
     }
 
-    private async Task OnNewTelegramMessage(Update update)
+    public async Task HandleUpdate(Update update)
     {
         if (update.MyChatMember is { Chat.Type: ChatType.Private } change)
         {
@@ -118,7 +120,17 @@ public class BotWrapper : IDisposable
         }
         var message = update.Message;
 
-        if (message?.Chat.Type != ChatType.Private || message.From is not { IsBot: false } sender) return;
+        if (message?.Chat is not { Type: ChatType.Private, Id: > 0 } chat) return;
+        if (message.WriteAccessAllowed != null)
+        {
+            // Telegram puts the owner in write_access_allowed.inviter. Only the
+            // private chat identifies the account the bot can now message.
+            var peer = message.From is { IsBot: false } from && from.Id == chat.Id ? from : null;
+            await _directory.Observe(chat.Id, chat.Username ?? peer?.Username,
+                chat.FirstName ?? peer?.FirstName ?? "Telegram user", null, message.Date);
+            return;
+        }
+        if (message.From is not { IsBot: false } sender || sender.Id != chat.Id) return;
         var command = message.Text?.Split(' ')[0];
         await _directory.Observe(sender.Id, sender.Username, sender.FirstName, command);
         if (command is "/start" or "/stop")

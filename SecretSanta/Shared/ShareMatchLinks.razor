@@ -2,6 +2,7 @@
 @using SecretSanta.Domain.State
 @inject TelegramAuth Auth
 @inject MatchLinks Links
+@inject LiveUpdates Updates
 @inject ILogger<ShareMatchLinks> Logger
 @implements IDisposable
 @inject IJSRuntime Js
@@ -32,6 +33,10 @@
                             <a class="guest-profile" href="https://t.me/@person.Login" target="_blank" rel="noopener noreferrer">
                                 <strong>@person.Name</strong><span>@@@person.Login</span>
                             </a>
+                            @if (person.WriteAccessGrantedAt is { } granted)
+                            {
+                                <p>@T["BotAccessGranted"] · @Stamp(granted)</p>
+                            }
                             @if (person.ViewedAt is { } viewed)
                             {
                                 <p><span class="match-state viewed">@T["MatchViewed"]</span> @Stamp(viewed)</p>
@@ -72,6 +77,10 @@
                     </li>
                 }
             </ul>
+            @if (NeedsInviteHelp)
+            {
+                @InviteHelp
+            }
             <p class="text-muted">@T["GuestStatusHint"]</p>
         }
     </GuestRoster>
@@ -92,8 +101,8 @@
                 {
                     <div class="audience-bar">
                         <strong aria-live="polite">@selected.Count of @contacts.Length selected</strong>
-                        <button type="button" class="link" @onclick="SelectSubscribers">Select subscribers</button>
-                        <button type="button" class="link" @onclick="selected.Clear">Clear</button>
+                        <button type="button" class="link" disabled="@busy" @onclick="SelectSubscribers">Select subscribers</button>
+                        <button type="button" class="link" disabled="@busy" @onclick="selected.Clear">Clear</button>
                     </div>
                     @if (contacts.Any(c => c.Recovered && c.Eligible))
                     {
@@ -103,20 +112,25 @@
                         @foreach (var person in contacts)
                         {
                             <label class="recipient" @key="person.Login">
-                                <input type="checkbox" checked="@selected.Contains(person)" disabled="@(!person.Eligible)"
+                                <input type="checkbox" checked="@selected.Contains(person)" disabled="@(busy || !person.Eligible)"
                                        @onchange="e => Select(person, e.Value is true)" />
                                 <span><strong>@person.Name</strong> @@@person.Login
                                     <small>@(person.Id == null ? "No matching chat" : !person.Eligible ? person.Unavailable ?? "Opted out or deactivated" : person.Recovered ? "Recovered · verify first" : "Subscribed")</small>
+                                    @if (person.WriteAccessGrantedAt is { } granted) { <small>@T["BotAccessGranted"] · @Stamp(granted)</small> }
                                     @if (person.ViewedAt != null) { <small>Match already viewed</small> }
                                     @if (person.AttemptedAt != null && person.Failure == null) { <small>Link already sent</small> }
                                 </span>
                             </label>
                         }
                     </div>
-                    @if (contacts.Any(c => c.Id is null))
+                    @if (NeedsInviteHelp)
                     {
-                        <p class="text-muted">For guests without a chat, use Copy match link or ask them to start the bot.</p>
+                        @InviteHelp
                     }
+                    <div class="match-progress">
+                        <button type="button" class="link" disabled="@busy" @onclick="RefreshSelection">@T["RefreshGuests"]</button>
+                        <small role="status">@(loadError ?? refreshStatus)</small>
+                    </div>
                 }
                 else
                 {
@@ -129,7 +143,19 @@
                         <img src="@MatchPostcard.Image" width="1536" height="1024"
                              alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
                         <strong>@card.Title</strong>
-                        <p>@card.Body</p>
+                        <p class="postcard-body">@card.Body</p>
+                        @if (card.Organizer != null || card.Budget != null)
+                        {
+                            <p>
+                                @card.Organizer
+                                @if (card.Budget != null)
+                                {
+                                    @if (card.Organizer != null) { <br /> }
+                                    <text>@card.BudgetLabel · </text><b>@card.Budget</b>
+                                }
+                            </p>
+                        }
+                        @if (card.Closing != null) { <p>@card.Closing</p> }
                         <span>@card.Button</span>
                     </div>
                     <strong>Recipients (@preview.Length)</strong>
@@ -147,7 +173,7 @@
                 @if (preview is null)
                 {
                     <button type="button" class="link" @onclick="Close">Cancel</button>
-                    <Button OnClick="Review" Disabled="@(selected.Count == 0)">Preview for @selected.Count</Button>
+                    <Button OnClick="Review" Disabled="@(busy || selected.Count == 0)">Preview for @selected.Count</Button>
                 }
                 else
                 {
@@ -167,6 +193,13 @@
 </div>
 
 @code {
+    private bool NeedsInviteHelp => contacts.Any(c => c.Id == null || c.Recovered && c.Eligible);
+
+    private RenderFragment InviteHelp => @<p class="text-muted">
+        @T["MissingChats"]
+        <a class="link" href="@BotWrapper.InviteUrl" target="_blank" rel="noopener noreferrer">@T["InviteWithBot"]</a>
+    </p>;
+
     [Parameter, EditorRequired] public SecretSantaEvent Party { get; set; } = null!;
     private string Uid => Party.Uid;
     private bool Archived => Party.Archived;
@@ -185,9 +218,9 @@
         else await opener.FocusAsync(preventScroll: true);
     }
 
-    private string? status, loadError;
+    private string? status, loadError, refreshStatus;
     private bool busy, choosing, retrying;
-    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(20));
+    private readonly CancellationTokenSource lifetime = new();
 
     private static string Stamp(DateTime date) => date.ToString("dd MMM yyyy · HH:mm 'UTC'");
 
@@ -201,25 +234,29 @@
 
     protected override void OnAfterRender(bool firstRender)
     {
-        if (firstRender) _ = Watch();
+        if (firstRender) _ = Updates.Watch(Uid, () => InvokeAsync(RefreshLive), lifetime.Token);
     }
 
-    private async Task Watch()
+    private async Task RefreshLive()
     {
-        while (await timer.WaitForNextTickAsync())
-        {
-            if (busy || choosing) continue;
-            await Refresh();
-            StateHasChanged();
-        }
+        if (lifetime.IsCancellationRequested || !Auth.IsAdmin || busy) return;
+        // The preview stays frozen. Sending rechecks each recipient against the database.
+        if (choosing && preview == null) await RefreshSelection();
+        else await LoadContacts();
+        if (!lifetime.IsCancellationRequested) StateHasChanged();
     }
 
-    public void Dispose() => timer.Dispose();
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
 
     private async Task Open()
     {
         if (busy || choosing) return;
         status = null;
+        refreshStatus = null;
         await Refresh();
         if (contacts.Length == 0) return;
         SelectSubscribers();
@@ -230,6 +267,20 @@
     private async Task Refresh()
     {
         if (busy || choosing) return;
+        await LoadContacts();
+    }
+
+    private async Task RefreshSelection()
+    {
+        if (busy || !choosing || preview != null) return;
+        await LoadContacts();
+        // Keep only unchanged, reviewed chats. Never select a new account on refresh.
+        selected.IntersectWith(contacts);
+        refreshStatus = T["RefreshedChats", contacts.Count(c => c.Eligible), contacts.Length];
+    }
+
+    private async Task LoadContacts()
+    {
         busy = true;
         try
         {
@@ -278,6 +329,7 @@
     {
         if (busy || retrying) return;
         preview = null;
+        selected.IntersectWith(contacts);
         focus = true;
     }
 

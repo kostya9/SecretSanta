@@ -31,9 +31,10 @@ public class Startup
         services.AddScoped(provider => provider.GetRequiredService<UserState>().Auth);
         services.AddScoped(provider => provider.GetRequiredService<UserState>().SantaEvents);
         services.AddSingleton<Persistence>();
+        services.AddSingleton<LiveUpdates>();
         services.AddSingleton<BotDirectory>();
         services.AddSingleton(p => new MatchLinks(p.GetRequiredService<IDbContextFactory<SqliteDbContext>>(),
-            p.GetRequiredService<BotWrapper>().SendLink));
+            p.GetRequiredService<BotWrapper>().SendLink, p.GetRequiredService<LiveUpdates>()));
         services.AddLocalization(opt =>
         {
             opt.ResourcesPath = "Resources";

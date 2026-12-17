@@ -53,7 +53,7 @@ static class SessionChecks
             var page = await guest.Content.ReadAsStringAsync();
             var anonymousMatch = await client.GetStringAsync(party.MatchPath);
             Assert(anonymousMatch.Contains("id=\"telegram-login\"") && !anonymousMatch.Contains("previous_guest"));
-            Assert(page.Contains("id=\"telegram-login\"") && !page.Contains("Announcement recipients"));
+            Assert(page.Contains("id=\"telegram-login\"") && !page.Contains("Announcement recipients") && !page.Contains("botinvite/"));
             var csrfCookie = guest.Headers.GetValues("Set-Cookie").Single(s => s.Contains("Antiforgery")).Split(';')[0];
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
             Assert((await client.PostAsJsonAsync("/auth/telegram", signed)).StatusCode == HttpStatusCode.Unauthorized);
@@ -67,6 +67,7 @@ static class SessionChecks
             client.DefaultRequestHeaders.Clear();
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + session.Split(';')[0]);
             var adminPage = await client.GetStringAsync("/admin");
+            Assert(adminPage.Contains(BotWrapper.InviteUrl) && adminPage.Contains("Invite in Telegram"));
             Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 2 eligible selected"));
             Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
                 && adminPage.Contains("recipient-state recovered") && adminPage.Contains("Export CSV (4)"));
@@ -96,6 +97,7 @@ static class SessionChecks
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
             await CheckMatchStatus(host.Services, client, auth, directory, party);
             await CheckMatchLinks(host.Services, auth, directory, party);
+            await CheckWriteAccess(host.Services, client, auth, directory);
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
             Assert(boxes.Length == 4 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => !s.Contains("checked") && !s.Contains("disabled")) == 1
@@ -131,7 +133,7 @@ static class SessionChecks
             Assert(!Regex.IsMatch(outsider, "<button[^>]* data-open") && !outsider.Contains("previous_guest") && !outsider.Contains(party.Name));
             var sealedPage = await client.GetStringAsync(other.MatchPath);
             Assert(sealedPage.Contains("img/sealed.svg") && !sealedPage.Contains("manual_guest"));
-            Assert(owned.Contains("Ordinary event") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
+            Assert(owned.Contains("Ordinary event") && !owned.Contains("botinvite/") && !owned.Contains("Send match links") && !owned.Contains("Reuse this guest list")
                 && !owned.Contains("Match status") && !owned.Contains("match-status-list"));
             Console.WriteLine("Admin-only guest search, event-only controls and private roster reuse checks passed.");
             await host.StopAsync();
@@ -142,6 +144,88 @@ static class SessionChecks
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             folder.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckWriteAccess(IServiceProvider services, HttpClient client, TelegramAuth admin,
+        BotDirectory directory)
+    {
+        var bot = services.GetRequiredService<BotWrapper>();
+        var links = services.GetRequiredService<MatchLinks>();
+        var party = SecretSantaEvent.Create("Invite test",
+            [new("Host", "test_admin"), new("Guest", "invited_guest")], new Metadata(JsonDocument.Parse("{}")));
+        await services.GetRequiredService<Persistence>().SaveEvent(party);
+        var before = await client.GetStringAsync(party.EventPath);
+        Assert(before.Contains("https://t.me/botinvite/secret_santa_presents_bot") && !before.Contains("Messaging access granted"));
+
+        // Exercise the installed Telegram.Bot JSON types, including the newer inviter field.
+        const string grant = """
+            {"update_id":91,"message":{"message_id":25,"date":1780000000,
+             "chat":{"type":"private","id":7123456789,"username":"Invited_Guest","first_name":"Guest"},
+             "write_access_allowed":{"inviter":{"id":123,"first_name":"Owner","username":"test_admin","is_bot":false}}}}
+            """;
+        Task Receive(string json) => bot.HandleUpdate(Newtonsoft.Json.JsonConvert.DeserializeObject<Telegram.Bot.Types.Update>(json)!);
+        await Receive(grant.Replace("private", "group"));
+        Assert((await directory.Read(admin)).Users.All(u => u.Id != 7123456789));
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var live = services.GetRequiredService<LiveUpdates>();
+        var refreshed = new TaskCompletionSource<Dashboard>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var posted = new TaskCompletionSource<MatchContact[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int directoryRefreshes = 0, unrelatedRefreshes = 0;
+        var directoryWatch = live.Watch(null, async () =>
+        {
+            Interlocked.Increment(ref directoryRefreshes);
+            refreshed.TrySetResult(await directory.Read(admin));
+        }, lifetime.Token);
+        var otherWatch = live.Watch("other-event", () =>
+        {
+            Interlocked.Increment(ref unrelatedRefreshes);
+            return Task.CompletedTask;
+        }, lifetime.Token);
+        var partyWatch = live.Watch(party.Uid, async () =>
+        {
+            var rows = await links.Preview(admin, party.Uid, false);
+            posted.TrySetResult(rows);
+            if (rows.Any(c => c.ViewedAt != null)) viewed.TrySetResult();
+        }, lifetime.Token);
+        await Receive(grant);
+        await Receive(grant);
+        var granted = DateTimeOffset.FromUnixTimeSeconds(1780000000).UtcDateTime;
+        var users = (await refreshed.Task.WaitAsync(lifetime.Token)).Users;
+        var user = users.Single(u => u.Id == 7123456789);
+        Assert(user.WriteAccessGrantedAt == granted && user.Eligible && user.Username == "Invited_Guest"
+            && users.All(u => u.Id != 123) && user.FailedAt == null);
+        var contact = (await posted.Task.WaitAsync(lifetime.Token)).Single(c => c.Login == "invited_guest");
+        Assert(contact.Id == user.Id && contact.Eligible && !contact.Recovered && contact.WriteAccessGrantedAt == granted
+            && contact.AttemptedAt == null && contact.ViewedAt == null);
+        Assert((await client.GetStringAsync(party.EventPath)).Contains("Messaging access granted"));
+        Assert((await client.GetStringAsync("/admin")).Contains("Messaging access granted"));
+        await links.RecordView(admin, party.Uid);
+        await viewed.Task.WaitAsync(lifetime.Token);
+        lifetime.Cancel();
+        await Task.WhenAll(directoryWatch, otherWatch, partyWatch);
+        Assert(directoryRefreshes == 1 && unrelatedRefreshes == 1);
+        Console.WriteLine("Live directory grants, event updates, burst handling and scoped first views passed.");
+        await Receive("""
+            {"update_id":92,"message":{"message_id":26,"date":1780000001,
+             "from":{"id":123,"first_name":"Owner","username":"test_admin","is_bot":false},
+             "chat":{"type":"private","id":7123456790,"first_name":"Another guest"},
+             "write_access_allowed":{"inviter":{"id":123,"first_name":"Owner","username":"test_admin","is_bot":false}}}}
+            """);
+        var after = (await directory.Read(admin)).Users;
+        Assert(after.Single(u => u.Id == 7123456790).Username == null && after.All(u => u.Id != 123));
+        Assert((await links.Preview(admin, party.Uid, false)).Single(c => c.Login == "test_admin").Id == null);
+        await directory.SetAvailability(user.Id, "Bot blocked", DateTime.UtcNow);
+        await Receive(grant);
+        Assert(!await directory.CanAnnounce(admin, user.Id));
+        await directory.Observe(user.Id, user.Username, user.DisplayName, "/stop");
+        await Receive(grant.Replace("1780000000", "1780000001"));
+        Assert(!await directory.CanAnnounce(admin, user.Id));
+        await directory.Observe(user.Id, user.Username, user.DisplayName, "/start");
+        await directory.SetDeactivated(admin, user.Id, true);
+        await Receive(grant.Replace("1780000000", "1780000002"));
+        Assert(!(await links.Preview(admin, party.Uid, false)).Single(c => c.Id == user.Id).Eligible);
+        Console.WriteLine("Telegram owner invite JSON, chat identity, grant visibility, replay and opt-out checks passed.");
     }
 
     private static async Task CheckMatchStatus(IServiceProvider services, HttpClient client, TelegramAuth admin,
@@ -168,6 +252,8 @@ static class SessionChecks
         }
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
+        var unpriced = MatchLinks.Message(initial.First(), false);
+        Assert(unpriced.Budget == null && !unpriced.Caption.Contains("Gift budget"));
         Assert(await links.Send(admin, party.Uid, false, initial) == 0);
         var failed = (await links.Preview(admin, party.Uid, false)).Single(p => p.CanRetry);
         Assert(failed.Id == 123456 && failed.AttemptedAt != null && failed.Failure == "Test failure (403)");
@@ -218,14 +304,19 @@ static class SessionChecks
         var party = SecretSantaEvent.Create("Private draw",
             [new("Host", "test_admin"), new("Alice", "ACTIVE"), new("Paused", "paused"),
              new("Opted out", "unsubscribed"), new("Guest", "previous_guest"), new("Unknown", "missing")],
-            new Metadata(JsonDocument.Parse("{}")));
+            new Metadata(JsonDocument.Parse("""{"maxPrice":{"Value":1000,"Currency":"UAH"}}""")));
         await persistence.SaveEvent(party);
         var contacts = await links.Preview(admin, party.Uid, false);
         Assert(contacts.Length == 6 && contacts.Count(p => p.Eligible) == 2 && messages.Count == 0);
         Assert(contacts.All(p => p.ViewedAt == null && p.AttemptedAt == null));
         var subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
         var recovered = contacts.Single(p => p.Eligible && p.Recovered);
-        Assert(subscriber.Language == "en" && MatchLinks.Message(subscriber, false).Button.Contains("Open my letter"));
+        var english = MatchLinks.Message(subscriber, false);
+        Assert(subscriber.Language == "en" && english.Title.Contains("Secret Santa · Private draw")
+            && english.Body.Contains("names have been drawn") && english.Organizer == "Organizer · @test_admin"
+            && english.Budget == "up to 1,000 UAH" && english.Caption.Contains("Gift budget · <b>up to 1,000 UAH</b>")
+            && english.Button.Contains("Who am I buying for?") && english.Closing!.Contains("between us"));
+        Assert(await links.Send(admin, party.Uid, false, [subscriber with { MaxPrice = 200 }]) == 0 && messages.Count == 0);
         try { await persistence.SaveLanguage(ordinary, party, "uk"); throw new Exception("Non-owner saved language"); }
         catch (UnauthorizedAccessException) { }
         try { await persistence.SaveLanguage(admin, party, "other"); throw new Exception("Unsupported language"); }
@@ -236,7 +327,12 @@ static class SessionChecks
         var ukrainian = (await links.Preview(admin, party.Uid, false)).Single(p => p.Id == 100);
         Assert(ukrainian.Language == "uk");
         var card = MatchLinks.Message(ukrainian, false);
-        Assert(card.Title.Contains("Таємний Санта") && card.Body.Contains("конверті") && card.Button.Contains("Відкрити мій лист"));
+        Assert(card.Title.Contains("Таємний Санта · Private draw") && card.Body.Contains("Жеребкування")
+            && card.Button.Contains("Дізнатися, кому я дарую") && card.Organizer == "Організатор · @test_admin"
+            && card.Budget?.Replace('\u00a0', ' ').Replace('\u202f', ' ') == "до 1 000 грн"
+            && card.Caption.Contains("Бюджет подарунка") && card.Caption.Contains("Тільки нікому не розповідай"));
+        var special = MatchLinks.Message(ukrainian with { EventName = "A <i> &\nB", MaxPrice = null }, false);
+        Assert(special.Caption.Contains("A &lt;i&gt; &amp; B") && !special.Caption.Contains("Бюджет"));
         var oldCard = MatchLinks.Message(ukrainian, true);
         Assert(oldCard.Title.Contains("санях") && oldCard.Button.Contains("знову") && oldCard.Url == card.Url);
         Assert(await links.Send(admin, party.Uid, false, [ukrainian]) == 1 && messages.Single().Card == card);
@@ -255,7 +351,7 @@ static class SessionChecks
         Assert(await links.Send(admin, party.Uid, false, [subscriber, subscriber]) == 1);
         var msg = messages.Single();
         Assert(msg.Id == 100 && msg.Card.Url == $"https://santa.sharovarskyi.com{party.MatchPath}"
-            && msg.Card.Button.Contains("Open my letter") && !msg.Card.Caption.Contains("https://")
+            && msg.Card.Button.Contains("Who am I buying for?") && !msg.Card.Caption.Contains("https://")
             && party.TelegramUsers.All(p => !msg.Card.Caption.Contains(p.Name, StringComparison.OrdinalIgnoreCase)));
         await directory.Observe(100, "active", "Active", "/stop");
         Assert(await links.Send(admin, party.Uid, false, contacts) == 1 && messages.Last().Id == recovered.Id);
