@@ -104,6 +104,28 @@ else
             <p role="status">@status</p>
         </section>
         <section class="section-box">
+            <h3 class="section-title">Previous participants (@data.History.Length)</h3>
+            <p class="text-muted">Grouped by event username. Account owners can change. A lookup never subscribes anyone to announcements.</p>
+            <input class="input" aria-label="Search previous participants" placeholder="Search name, username or ID" @bind="historySearch" @bind:event="oninput" />
+            @foreach (var person in History)
+            {
+                <details>
+                    <summary>@@@person.Login · @person.Names · @person.EventCount @(person.EventCount == 1 ? "event" : "events")</summary>
+                    @if (person.Lookup is { } lookup)
+                    {
+                        <p>Unverified ID @lookup.TelegramId · @lookup.CheckedAt.ToString("yyyy-MM-dd") UTC</p>
+                        <p>@(lookup.ChatVisible ? "Private chat visible at lookup" : "Private chat unavailable at lookup")</p>
+                    }
+                    else
+                    {
+                        <p>No ID on file for this username.</p>
+                    }
+                    <p>@string.Join(", ", data.Members.Where(m => m.Login.Trim().TrimStart('@').Equals(person.Login, StringComparison.OrdinalIgnoreCase)).Select(m => m.EventName))</p>
+                </details>
+            }
+            @if (!History.Any()) { <p>No matching participants.</p> }
+        </section>
+        <section class="section-box">
             <h3 class="section-title">Events &amp; participants</h3>
             <p class="text-muted">No recorded chat for @Unconfirmed distinct usernames. Older chats may predate tracking.</p>
             @foreach (var group in Events)
@@ -122,6 +144,9 @@ else
 
 @code {
     Dashboard? data;
+    string historySearch = "";
+    IEnumerable<PastParticipant> History => data!.History.Where(p =>
+        $"{p.Names} @{p.Login} {p.Lookup?.TelegramId}".Contains(historySearch.Trim(), StringComparison.OrdinalIgnoreCase));
     string search = "", sort = "recent", draft = "", status = "";
     BotUser[]? preview;
     string directoryStatus = "";

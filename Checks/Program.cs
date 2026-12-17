@@ -62,6 +62,12 @@ for (int n = 2; n <= 30; n++) {
 }
 Check((await persistence.GetEventsFor("user0")).Length == 1);
 Check((await directory.Read(auth)).Members.Length == 3);
+await db.Database.ExecuteSqlRawAsync(
+    "INSERT INTO roster_lookups VALUES ('user0', 123456, 1, '2026-12-17 00:00:00')");
+var history = await directory.Read(auth);
+Check(history.History.Length == 3 && history.History.Single(p => p.Login == "User0").Lookup
+    is { TelegramId: 123456, ChatVisible: true });
+Check(history.Users.Length == 1 && !await directory.CanAnnounce(auth, 123456));
 auth.Logout();
 Check(!auth.IsAdmin);
 Console.WriteLine("Directory, authorization, migration and draw checks passed.");

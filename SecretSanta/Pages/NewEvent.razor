@@ -42,6 +42,25 @@
     <div class="section-box" style="margin-bottom: 1.5rem;">
         <h3 class="section-title">Participants</h3>
 
+        @if (PastEvents.Any())
+        {
+            <div style="margin-bottom:1.5rem">
+                <label class="form-label" for="past-event">Reuse a previous guest list</label>
+                <select id="past-event" class="input" @bind="sourceEvent">
+                    <option value="">Choose an event you organized</option>
+                    @foreach (var party in PastEvents)
+                    {
+                        <option value="@party.Uid">@party.Name (@party.TelegramUsers.Count())</option>
+                    }
+                </select>
+                <div class="audience-bar">
+                    <Button Variant="ButtonVariant.Secondary" Disabled="string.IsNullOrEmpty(sourceEvent)" OnClick="CopyParticipants">Add participants</Button>
+                    <span class="text-muted">Review usernames before saving. No messages are sent.</span>
+                </div>
+                <p role="status">@copyStatus</p>
+            </div>
+        }
+
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem;">
             <!-- You card -->
             <div class="member-card member-card-highlight">
@@ -166,6 +185,28 @@
 
 @code {
     private readonly List<SecretSantaMember> _members = new();
+    private string? sourceEvent;
+    private string? copyStatus;
+    private IEnumerable<SecretSantaEvent> PastEvents =>
+        SantaEvents.Events.Where(e => e.IsOwner(Auth.Login!.Login)).OrderBy(e => e.Archived).ThenBy(e => e.Name);
+
+    private void CopyParticipants()
+    {
+        var source = PastEvents.FirstOrDefault(e => e.Uid == sourceEvent);
+        if (source is null) return;
+        if (string.IsNullOrWhiteSpace(LoggedInName)) LoggedInName = source.Owner.Name;
+        var before = _members.Count;
+        var used = _members.Select(m => m.TelegramLogin).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        used.Add(Auth.Login!.Login);
+        foreach (var member in source.TelegramUsers)
+        {
+            var login = member.TelegramLogin.Trim().TrimStart('@');
+            if (login.Length > 0 && login.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') && used.Add(login))
+                _members.Add(member with { TelegramLogin = login });
+        }
+        var added = _members.Count - before;
+        copyStatus = $"Added {added}. Skipped {source.TelegramUsers.Count() - added - 1} duplicate or invalid usernames.";
+    }
     private string? _errorText;
     private bool _enabledPrice;
 

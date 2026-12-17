@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SecretSanta;
+using SecretSanta.Domain;
 using SecretSanta.Domain.Data;
 using SecretSanta.Domain.State;
 
@@ -40,6 +41,11 @@ static class SessionChecks
             await directory.Observe(101, "paused", "Paused", "/start");
             await directory.Observe(102, "unsubscribed", "Unsubscribed", "/stop");
             await directory.SetDeactivated(auth, 101, true);
+            var party = SecretSantaEvent.Create("Past gathering",
+                [new("Host", "test_admin"), new("Guest", "previous_guest")], new Metadata(JsonDocument.Parse("{}")));
+            await host.Services.GetRequiredService<Persistence>().SaveEvent(party);
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO roster_lookups VALUES ('previous_guest', 123456, 1, '2026-12-17 00:00:00')");
 
             using var client = host.GetTestClient();
             client.BaseAddress = new Uri("https://localhost");
@@ -60,6 +66,8 @@ static class SessionChecks
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + session.Split(';')[0]);
             var adminPage = await client.GetStringAsync("/admin");
             Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 1 eligible selected"));
+            Assert(adminPage.Contains("Unverified ID 123456") && adminPage.Contains("Previous participants (2)"));
+            Assert((await client.GetStringAsync("/NewEvent")).Contains("Past gathering (2)"));
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
             Assert(boxes.Length == 3 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => s.Contains("disabled") && !s.Contains("checked")) == 2);

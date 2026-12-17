@@ -9,7 +9,9 @@ public record BotUser(long Id, string? Username, string DisplayName, DateTime Fi
     public bool Eligible => Subscribed && !Deactivated;
 }
 public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
-public record Dashboard(BotUser[] Users, Roster[] Members);
+public record RosterLookup(string Username, long TelegramId, bool ChatVisible, DateTime CheckedAt);
+public record PastParticipant(string Login, string Names, int EventCount, RosterLookup? Lookup);
+public record Dashboard(BotUser[] Users, Roster[] Members, PastParticipant[] History);
 
 public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfiguration config)
 {
@@ -81,6 +83,13 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
             "SELECT * FROM telegram_users ORDER BY LastSeen DESC").ToArrayAsync();
         var members = await db.Memberships.Select(m => new Roster(m.EventUid, m.Event.Name,
             m.Event.Archived, m.TelegramLogin, m.Name)).ToArrayAsync();
-        return new(users, members);
+        // A username can change hands. Never create a subscriber or grant access from a lookup.
+        var lookups = await db.Database.SqlQueryRaw<RosterLookup>("SELECT * FROM roster_lookups")
+            .ToDictionaryAsync(x => x.Username, StringComparer.OrdinalIgnoreCase);
+        var history = members.GroupBy(m => m.Login.Trim().TrimStart('@'), StringComparer.OrdinalIgnoreCase)
+            .Select(g => new PastParticipant(g.Key, string.Join(" / ", g.Select(m => m.Name).Distinct().Order()),
+                g.Select(m => m.EventId).Distinct().Count(), lookups.GetValueOrDefault(g.Key)))
+            .OrderByDescending(p => p.EventCount).ThenBy(p => p.Login).ToArray();
+        return new(users, members, history);
     }
 }
