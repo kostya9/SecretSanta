@@ -76,12 +76,17 @@ static class SessionChecks
             Assert(blocked.Contains("Bot blocked") && blocked.Contains("1 of 1 eligible selected"));
             await directory.SetAvailability(123456, null, DateTime.UtcNow);
             var newEvent = await client.GetStringAsync("/NewEvent");
-            Assert(newEvent.Contains("Past gathering (2)") && newEvent.Contains("guest-search")
+            client.DefaultRequestHeaders.Add("Accept-Language", "uk-UA");
+            var ukEvent = await client.GetStringAsync("/NewEvent");
+            client.DefaultRequestHeaders.Remove("Accept-Language");
+            Assert(Regex.IsMatch(ukEvent, "<option[^>]*value=\"uk\"[^>]*selected"));
+            Assert(newEvent.Contains("id=\"event-language\"") && newEvent.Contains("Past gathering (2)") && newEvent.Contains("guest-search")
                 && newEvent.Contains("previous_guest") && newEvent.Contains("@active") && !newEvent.Contains("123456"));
             var reused = await client.GetStringAsync($"/NewEvent?from={party.Uid}");
             Assert(reused.Contains("Added 1.") && reused.Contains("Remove Guest"));
             var eventPage = await client.GetStringAsync($"/{party.Uid}/selected");
             var shortPage = await client.GetStringAsync(party.EventPath);
+            Assert(shortPage.Contains("id=\"event-language\""));
             Assert(eventPage.Contains(party.MatchPath) && shortPage.Contains(party.MatchPath)
                 && shortPage.Contains("Send match links via Telegram") && !shortPage.Contains("WhoAmISecretSantaFor"));
             Assert((await client.GetStringAsync($"/NewEvent?from={party.ShareSlug}")).Contains("Remove Guest"));
@@ -212,6 +217,26 @@ static class SessionChecks
         Assert(contacts.All(p => p.ViewedAt == null && p.AttemptedAt == null));
         var subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
         var recovered = contacts.Single(p => p.Eligible && p.Recovered);
+        Assert(subscriber.Language == "en" && MatchLinks.Message(subscriber, false).Button.Contains("Open my letter"));
+        try { await persistence.SaveLanguage(ordinary, party, "uk"); throw new Exception("Non-owner saved language"); }
+        catch (UnauthorizedAccessException) { }
+        try { await persistence.SaveLanguage(admin, party, "other"); throw new Exception("Unsupported language"); }
+        catch (ArgumentOutOfRangeException) { }
+        await persistence.SaveLanguage(admin, party, "uk");
+        Assert((await persistence.GetEventsFor("active")).Single(e => e.Uid == party.Uid).Metadata.Language == "uk");
+        Assert(await links.Send(admin, party.Uid, false, [subscriber]) == 0 && messages.Count == 0);
+        var ukrainian = (await links.Preview(admin, party.Uid, false)).Single(p => p.Id == 100);
+        Assert(ukrainian.Language == "uk");
+        var card = MatchLinks.Message(ukrainian, false);
+        Assert(card.Title.Contains("Таємний Санта") && card.Body.Contains("конверті") && card.Button.Contains("Відкрити мій лист"));
+        var oldCard = MatchLinks.Message(ukrainian, true);
+        Assert(oldCard.Title.Contains("санях") && oldCard.Button.Contains("знову") && oldCard.Url == card.Url);
+        Assert(await links.Send(admin, party.Uid, false, [ukrainian]) == 1 && messages.Single().Card == card);
+        messages.Clear();
+        await persistence.SaveLanguage(admin, party, "en");
+        contacts = await links.Preview(admin, party.Uid, false);
+        subscriber = contacts.Single(p => p.Eligible && !p.Recovered);
+        Console.WriteLine("Per-event Ukrainian and English previews, delivery, permissions and stale language checks passed.");
         Assert(subscriber.Id == 100 && recovered.Id == 123456 && contacts.Count(p => p.Id is null) == 2);
         await directory.SetAvailability(100, "Bot blocked", DateTime.UtcNow);
         Assert((await links.Preview(admin, party.Uid, false)).Single(p => p.Id == 100)

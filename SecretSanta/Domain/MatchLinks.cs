@@ -5,7 +5,8 @@ using SecretSanta.Domain.State;
 namespace SecretSanta.Domain;
 
 public record MatchContact(string Name, string Login, long? Id, bool Recovered, bool Eligible,
-    long? TargetId, DateTime? AttemptedAt, string? Failure, DateTime? ViewedAt, string? Unavailable, string Slug)
+    long? TargetId, DateTime? AttemptedAt, string? Failure, DateTime? ViewedAt, string? Unavailable, string Slug,
+    string Language)
 {
     public bool CanRetry => Eligible && Failure != null && TargetId == Id && Id is > 0;
 }
@@ -16,9 +17,17 @@ public class MatchLinks(IDbContextFactory<SqliteDbContext> factory, Func<long, M
     private readonly SemaphoreSlim sending = new(1, 1);
 
     // Use the canonical domain, never a host header or an organizer-supplied message.
-    public static MatchPostcard Message(string slug, bool archived)
+    public static MatchPostcard Message(MatchContact person, bool archived)
     {
-        var url = $"https://santa.sharovarskyi.com{EventLinks.MatchPath(slug)}";
+        var url = $"https://santa.sharovarskyi.com{EventLinks.MatchPath(person.Slug)}";
+        if (person.Language == "uk")
+            return archived
+                ? new("🎄 Дивись, що знайшлося в санях!",
+                    "Твій давній різдвяний лист. Пам’ятаєш, кому тоді дістався твій подарунок?",
+                    "💌 Відкрити лист знову", url)
+                : new("🎅 Пссст… Ти — Таємний Санта!",
+                    "Ім’я вже в конверті. Ніхто не підглядає? Тоді зривай печатку! 🤫",
+                    "💌 Відкрити мій лист", url);
         return archived
             ? new("🎄 Look what I found in the sleigh!",
                 "It’s your letter from a Christmas past. Remember who you picked a present for?",
@@ -36,6 +45,7 @@ public class MatchLinks(IDbContextFactory<SqliteDbContext> factory, Func<long, M
         // ambiguous usernames cannot safely identify a participant.
         var rows = await db.Database.SqlQuery<MatchContact>($"""
             SELECT m.name AS Name, m.telegram_login AS Login, e.share_slug AS Slug,
+                CASE WHEN json_extract(nullif(e.metadata,''), '$.language')='uk' THEN 'uk' ELSE 'en' END AS Language,
                 CASE WHEN u.Id IS NOT NULL AND u.Id <> r.TelegramId THEN NULL
                      ELSE coalesce(u.Id, r.TelegramId) END AS Id,
                 (u.Id IS NULL AND r.TelegramId IS NOT NULL) AS Recovered,
@@ -93,7 +103,7 @@ public class MatchLinks(IDbContextFactory<SqliteDbContext> factory, Func<long, M
                 var current = await Preview(auth, uid, archived);
                 // A newer send, view, opt-out or change of account invalidates this preview.
                 if (!current.Contains(person) || person.Id is not > 0) continue;
-                var failure = await deliver(person.Id.Value, Message(person.Slug, archived));
+                var failure = await deliver(person.Id.Value, Message(person, archived));
                 await using var db = await factory.CreateDbContextAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO match_link_status (EventUid, Login, TargetId, AttemptedAt, Failure)

@@ -39,7 +39,7 @@
         </div>
         @if (TelegramAuth.IsAdmin && IsOwner)
         {
-            <ShareMatchLinks @key="(Selected.Uid, Selected.Archived)" Uid="@Selected.Uid" Archived="Selected.Archived" />
+            <ShareMatchLinks @key="(Selected.Uid, Selected.Archived, Selected.Metadata.Language)" Uid="@Selected.Uid" Archived="Selected.Archived" />
         }
     </div>
 
@@ -81,6 +81,8 @@
     {
         <div class="section-box">
             <h3 class="section-title">Event Settings</h3>
+            <EventLanguagePicker Value="@Selected.Metadata.Language" ValueChanged="SetLanguage" Disabled="savingLanguage" />
+            <p role="status">@languageStatus</p>
             <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer;">
                 <input type="checkbox"
                        style="width: 1.25rem; height: 1.25rem; accent-color: var(--color-red);"
@@ -102,6 +104,26 @@
     public string EventKey { get; set; } = "";
 
     private bool _copied;
+    private bool savingLanguage;
+    private string? languageStatus;
+
+    private async Task SetLanguage(string language)
+    {
+        if (Selected is not { } party || !IsOwner || savingLanguage || language == party.Metadata.Language) return;
+        savingLanguage = true;
+        languageStatus = null;
+        try
+        {
+            await Persistence.SaveLanguage(TelegramAuth, party, language);
+            if (party == Selected)
+                languageStatus = language == "uk" ? "Збережено. Повідомлення надходитимуть українською." : "Saved. Messages will be in English.";
+        }
+        catch
+        {
+            if (party == Selected) languageStatus = "Unable to save the language. Refresh and try again.";
+        }
+        finally { savingLanguage = false; }
+    }
 
     private IEnumerable<SecretSantaMember> Members => Selected?.TelegramUsers ?? Array.Empty<SecretSantaMember>();
 
@@ -125,7 +147,9 @@
     protected override void OnParametersSet()
     {
         _copied = false;
-        Selected = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
+        var party = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
+        if (Selected != party) languageStatus = null;
+        Selected = party;
         if (Selected == null)
         {
             Navigation.NavigateTo("/");

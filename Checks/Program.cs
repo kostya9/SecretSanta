@@ -54,6 +54,9 @@ Check(!await directory.CanAnnounce(auth, 999));
 try { await directory.SetDeactivated(new TelegramAuth(), 1, true); throw new Exception("Unauthorized deactivation"); }
 catch (UnauthorizedAccessException) {}
 var persistence = new Persistence(factory);
+var languageSettings = new Metadata(JsonDocument.Parse("""{"maxPrice":{"Value":250,"Currency":"UAH"},"other":42}""")).WithLanguage("uk");
+Check(languageSettings.Language == "uk" && languageSettings.TryGetPrice(out var keptPrice)
+    && keptPrice.Value == 250 && languageSettings.Content.RootElement.GetProperty("other").GetInt32() == 42);
 for (int n = 2; n <= 30; n++) {
     var members = Enumerable.Range(0,n).Select(i => new SecretSantaMember($"Name{i}", $"User{i}")).ToArray();
     var party = SecretSantaEvent.Create("Test", members, new Metadata(JsonDocument.Parse("{}")));

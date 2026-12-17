@@ -36,6 +36,7 @@
                        @bind-value:event="oninput"
                        placeholder="How others will see you"/>
             </div>
+            <EventLanguagePicker @bind-Value="eventLanguage" />
         </div>
     </div>
 
@@ -298,7 +299,7 @@
     {
         if (!CanSave) return;
 
-        var metadataNode = JsonObject.Parse("{}")!;
+        var metadataNode = new JsonObject { ["language"] = eventLanguage };
 
         if(_enabledPrice)
         {
@@ -335,6 +336,7 @@
     public string? NewMemberName { get; set; }
     public string? NewMemberLogin { get; set; }
     public string? EventName { get; set; }
+    private string eventLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk" ? "uk" : "en";
     public string? LoggedInName { get; set; }
     public int? Price { get; set; }
     public string? Currency { get; set; }
