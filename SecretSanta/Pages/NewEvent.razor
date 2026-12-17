@@ -74,7 +74,7 @@
                         <option value="">@T["ChooseEvent"]</option>
                         @foreach (var party in PastEvents)
                         {
-                            <option value="@party.Uid">@party.Name (@party.TelegramUsers.Count())</option>
+                            <option value="@party.ShareSlug">@party.Name (@party.TelegramUsers.Count())</option>
                         }
                     </select>
                     <Button Variant="ButtonVariant.Secondary" Disabled="string.IsNullOrEmpty(sourceEvent)" OnClick="CopyParticipants">@T["AddGuests"]</Button>
@@ -228,7 +228,7 @@
     private void CopyParticipants()
     {
         if (!Auth.IsAdmin) return;
-        var source = PastEvents.FirstOrDefault(e => e.Uid == sourceEvent);
+        var source = PastEvents.FirstOrDefault(e => e.MatchesKey(sourceEvent));
         if (source is null) return;
         if (string.IsNullOrWhiteSpace(LoggedInName)) LoggedInName = source.Owner.Name;
         var before = _members.Count;
@@ -305,7 +305,7 @@
             return;
         }
         SantaEvents.AddEvent(santaEvent);
-        Navigation.NavigateTo($"/{santaEvent.Uid}/selected");
+        Navigation.NavigateTo(santaEvent.EventPath);
     }
 
     private bool Disabled => string.IsNullOrWhiteSpace(NewMemberName) || string.IsNullOrWhiteSpace(NewMemberLogin);

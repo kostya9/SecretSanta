@@ -61,6 +61,28 @@ for (int n = 2; n <= 30; n++) {
     if (n == 3) await persistence.SaveEvent(party);
 }
 Check((await persistence.GetEventsFor("user0")).Length == 1);
+Check(EventLinks.Capacity == 16_777_216);
+for (var i = 0; i < 1000; i++)
+    Check(System.Text.RegularExpressions.Regex.IsMatch(EventLinks.Generate(), "^[a-z]+-[a-z]+-at-[a-z]+-[a-z]+$"));
+var existing = (await persistence.GetEventsFor("user0")).Single();
+Check(existing.ShareSlug.Length > 0 && existing.MatchesKey(existing.Uid));
+await db.Database.ExecuteSqlRawAsync("UPDATE santa_event SET share_slug=NULL");
+await persistence.EnsureEventLinks();
+var linked = (await persistence.GetEventsFor("user0")).Single();
+await persistence.EnsureEventLinks();
+Check(linked.ShareSlug.Length > 0 && linked.Uid == existing.Uid
+    && (await persistence.GetEventsFor("user0")).Single().ShareSlug == linked.ShareSlug);
+var second = SecretSantaEvent.Create("Another", [new("P","p"), new("Q","q")], new Metadata(JsonDocument.Parse("{}")));
+await persistence.SaveEvent(second);
+Check(second.ShareSlug != linked.ShareSlug);
+try
+{
+    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE santa_event SET share_slug={linked.ShareSlug.ToUpperInvariant()} WHERE uid={second.Uid}");
+    throw new Exception("Duplicate event link was accepted");
+}
+catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067) { }
+await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM santa_event WHERE uid={second.Uid}");
+Console.WriteLine("Event link capacity, uniqueness, format, backfill and persistence checks passed.");
 Check((await directory.Read(auth)).Members.Length == 3);
 await db.Database.ExecuteSqlRawAsync(
     "INSERT INTO roster_lookups (Username,TelegramId,ChatVisible,CheckedAt) VALUES ('user0', 123456, 1, '2026-12-17 00:00:00')");
@@ -80,15 +102,30 @@ audience.Toggle(recovered, true);
 var preview = people.Where(audience.Selected).ToArray();
 Check(preview.Length == 2 && preview.Single(p => p.Recovered).Id == 123456);
 Check(await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
+var checkedAt = DateTime.UtcNow;
+Check((await directory.DueForCheck(checkedAt.AddDays(-1), default)).SequenceEqual([recovered.Id]));
+await directory.SetAvailability(recovered.Id, "Bot blocked", checkedAt);
+await directory.SetAvailability(recovered.Id, null, checkedAt.AddSeconds(-1));
+await directory.SetAvailability(999, null, checkedAt);
+Check(!await directory.CanAnnounce(auth, recovered.Id, true));
+Check(!audience.Selected(Recipient.From(await directory.Read(auth)).Single(p => p.Recovered)));
+Check(!await db.Database.SqlQueryRaw<long>("SELECT ChatId AS Value FROM chat_availability WHERE ChatId=999").AnyAsync());
+Check((await directory.DueForCheck(checkedAt.AddDays(-1), default)).Length == 0);
+await directory.SetAvailability(recovered.Id, null, DateTime.UtcNow);
+Check(await directory.CanAnnounce(auth, recovered.Id, true));
 Check(!await directory.CanAnnounce(auth, 999, manuallyRecovered: true));
 await directory.SetDeactivated(auth, recovered.Id, true);
+Check(!(await directory.DueForCheck(DateTime.UtcNow.AddDays(2), default)).Contains(recovered.Id));
 Check(!await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
 await directory.Observe(recovered.Id, "renamed_guest", "Test", "/start");
 var merged = Recipient.From(await directory.Read(auth));
 Check(merged.Length == 2 && merged.Single(p => p.Id == recovered.Id) is { Recovered: false, Deactivated: true });
 await directory.SetDeactivated(auth, recovered.Id, false);
 await directory.Observe(recovered.Id, "renamed_guest", "Test", "/stop");
+await directory.SetAvailability(recovered.Id, null, DateTime.UtcNow);
+Check(!(await directory.DueForCheck(DateTime.UtcNow.AddDays(2), default)).Contains(recovered.Id));
 Check(!await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
+Console.WriteLine("Silent chat checks, block status, stale results and opt-out protection passed.");
 Console.WriteLine("Recovered selection, preview, deduplication and opt-out checks passed.");
 auth.Logout();
 Check(!auth.IsAdmin);

@@ -327,3 +327,23 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .match-state.sent { background: #e3effc; color: #245386; }
 .match-state.failed { background: #fce6e2; color: #902d30; }
 .match-state.viewed { background: #e5f1e9; color: #28583f; }
+.postcard-preview {
+    max-width: 24rem;
+    margin: 1rem auto;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: white;
+    color: #153e2e;
+    box-shadow: 0 3px 16px #193c3120;
+}
+.postcard-preview img { width: 100%; height: auto; display: block; }
+.postcard-preview strong { display: block; margin: .85rem 1rem .4rem; }
+.postcard-preview p { margin: 0 1rem .95rem; }
+.postcard-preview span {
+    display: block;
+    text-align: center;
+    padding: .7rem;
+    color: #fff9e9;
+    background: #104e39;
+    font-weight: 700;
+}

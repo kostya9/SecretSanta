@@ -11,6 +11,31 @@ public class Persistence
         _dbContextFactory = dbContextFactory;
     }
 
+    public async Task EnsureEventLinks()
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync();
+        var missing = await db.Events.Where(e => e.ShareSlug == null).Select(e => e.Uid).ToArrayAsync();
+        foreach (var uid in missing)
+            await AssignSlug(db, uid);
+    }
+
+    private static async Task<string> AssignSlug(SqliteDbContext db, string uid)
+    {
+        // The unique index arbitrates collisions, including simultaneous event creation.
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            var slug = EventLinks.Generate();
+            if (await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE OR IGNORE santa_event SET share_slug={slug}
+                WHERE uid={uid} AND share_slug IS NULL
+                """) == 1) return slug;
+
+            var existing = await db.Events.Where(e => e.Uid == uid).Select(e => e.ShareSlug).SingleAsync();
+            if (existing != null) return existing;
+        }
+        throw new InvalidOperationException("Could not reserve a unique event link.");
+    }
+
     public async Task<SecretSantaEvent[]> GetEventsFor(string? telegramLogin)
     {
         if (string.IsNullOrWhiteSpace(telegramLogin))
@@ -47,7 +72,8 @@ public class Persistence
                 opponentMapping,
                 owner,
                 persistedSantaEvent.Archived,
-                new(metadata));
+                new(metadata)) { ShareSlug = persistedSantaEvent.ShareSlug
+                    ?? throw new InvalidOperationException("Missing event link.") };
             events.Add(santaEvent);
         }
 
@@ -58,7 +84,8 @@ public class Persistence
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync();
 
-        var persisted = await dbContext.Events.FindAsync(santaEvent.Uid);
+        var persisted = await dbContext.Events.FindAsync(santaEvent.Uid)
+            ?? throw new InvalidOperationException("The event no longer exists.");
 
         persisted.Archived = santaEvent.Archived;
 
@@ -68,6 +95,7 @@ public class Persistence
     public async Task SaveEvent(SecretSantaEvent santaEvent)
     {
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
         await dbContext.Events.AddAsync(new SqliteDbContext.PersistedSantaEvent() {
             Name = santaEvent.Name,
@@ -89,5 +117,8 @@ public class Persistence
         }
 
         await dbContext.SaveChangesAsync();
+        var slug = await AssignSlug(dbContext, santaEvent.Uid);
+        await transaction.CommitAsync();
+        santaEvent.ShareSlug = slug;
     }
 }

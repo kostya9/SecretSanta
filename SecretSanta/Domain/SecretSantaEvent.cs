@@ -42,6 +42,13 @@ public class SecretSantaEvent
 
     public string Uid { get; }
 
+    public string ShareSlug { get; internal set; } = "";
+    public string MatchPath => EventLinks.MatchPath(ShareSlug);
+    public string EventPath => $"/e/{ShareSlug}";
+
+    public bool MatchesKey(string? key) => !string.IsNullOrEmpty(key) &&
+        (Uid.Equals(key, StringComparison.OrdinalIgnoreCase) || ShareSlug.Equals(key, StringComparison.OrdinalIgnoreCase));
+
     public string Name { get; }
 
     public Metadata Metadata { get; }

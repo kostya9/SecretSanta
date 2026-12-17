@@ -7,7 +7,7 @@ namespace SecretSanta;
 
 public class Program
 {
-    public static void Main(string[] args)
+    public static async Task Main(string[] args)
     {
         DotEnv.Load();
         var host = CreateHostBuilder(args).Build();
@@ -15,7 +15,8 @@ public class Program
         using (var scope = host.Services.CreateScope())
         {
             var ctx = scope.ServiceProvider.GetRequiredService<SqliteDbContext>();
-            ctx.Database.Migrate();
+            await ctx.Database.MigrateAsync();
+            await scope.ServiceProvider.GetRequiredService<Persistence>().EnsureEventLinks();
         }
 
         using var bot = host.Services.GetRequiredService<BotWrapper>();
@@ -24,7 +25,7 @@ public class Program
             bot.StartReceivingMessages();
         }
 
-        host.Run();
+        await host.RunAsync();
     }
 
     public static IHostBuilder CreateHostBuilder(string[] args) =>

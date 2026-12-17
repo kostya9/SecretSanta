@@ -41,7 +41,15 @@ namespace SecretSanta.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("owner_id");
 
+                    b.Property<string>("ShareSlug")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("share_slug")
+                        .UseCollation("NOCASE");
+
                     b.HasKey("Uid");
+
+                    b.HasIndex("ShareSlug")
+                        .IsUnique();
 
                     b.ToTable("santa_event", (string)null);
                 });

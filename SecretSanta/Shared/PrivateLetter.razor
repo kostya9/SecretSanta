@@ -36,7 +36,7 @@ else if (ChildContent is not null)
 else
 {
     <section class="content centered reveal">
-        <a class="back" href="@($"/{Party.Uid}/selected")"><Icon Name="back" /> @T["BackToEvent"]</a>
+        <a class="back" href="@Party.EventPath"><Icon Name="back" /> @T["BackToEvent"]</a>
         <p class="eyebrow">@Party.Name</p>
         <img class="letter" src="img/sealed.svg" alt="" />
         <h1>@T["JustYou"]</h1>

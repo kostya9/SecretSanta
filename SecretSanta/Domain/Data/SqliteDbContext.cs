@@ -22,6 +22,8 @@ public class SqliteDbContext : DbContext
         eventTable.Property(p => p.Name).HasColumnName("name");
         eventTable.Property(p => p.OwnerId).HasColumnName("owner_id");
         eventTable.Property(p => p.Uid).HasColumnName("uid");
+        eventTable.Property(p => p.ShareSlug).HasColumnName("share_slug").UseCollation("NOCASE");
+        eventTable.HasIndex(p => p.ShareSlug).IsUnique();
         eventTable.Property(p => p.Archived).HasColumnName("archived");
         eventTable.Property(p => p.Metadata).HasColumnName("metadata")
             .HasConversion(
@@ -55,6 +57,8 @@ public class SqliteDbContext : DbContext
     public class PersistedSantaEvent
     {
         public string Uid { get; set; }
+
+        public string? ShareSlug { get; set; }
 
         public string Name { get; set; }
 

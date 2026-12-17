@@ -1,4 +1,5 @@
-@page "/{Uid}/selected"
+@page "/{EventKey}/selected"
+@page "/e/{EventKey}"
 @using SecretSanta.Domain.Data
 @using SecretSanta.Domain.State
 @using SecretSanta.Domain
@@ -15,7 +16,7 @@
     {
         <p class="notice">@T["EventArchived"]</p>
     }
-    <PrivateLetter Party="party" @key="(Uid, Auth.Id)" Context="openLetter">
+    <PrivateLetter Party="party" @key="(party.Uid, Auth.Id)" Context="openLetter">
         <div class="welcome event-view">
             <div class="invitation">
                 <img class="village" src="img/village.svg" alt="" />
@@ -35,7 +36,7 @@
             </div>
             <section class="content tools">
                 <h2 class="trim">@(Owner ? T["Host"] : T["Details"]) <img src="img/holly.svg" alt="" /></h2>
-                <button class="action" @onclick="Copy">
+                <button class="action" data-copy-link="@party.MatchPath" @onclick="Copy">
                     <Icon Name="copy" /> <span>@T["CopyLink"]</span><Icon Name="link" />
                 </button>
                 <div role="status">@copyStatus</div>
@@ -45,7 +46,7 @@
                 }
                 @if (Auth.IsAdmin && Owner)
                 {
-                    <ShareMatchLinks @key="(Uid, party.Archived)" Uid="@Uid" Archived="party.Archived" />
+                    <ShareMatchLinks @key="(party.Uid, party.Archived)" Uid="@party.Uid" Archived="party.Archived" />
                 }
                 <details class="roster">
                     <summary class="action">
@@ -60,7 +61,7 @@
                     </summary>
                     @if (Auth.IsAdmin && Owner)
                     {
-                        <a class="link" href="@($"/NewEvent?from={Uri.EscapeDataString(Uid)}")">Reuse this guest list in a new event</a>
+                        <a class="link" href="@($"/NewEvent?from={party.ShareSlug}")">Reuse this guest list in a new event</a>
                     }
                     @foreach (var member in party.TelegramUsers)
                     {
@@ -92,10 +93,10 @@ else
 }
 
 @code {
-    [Parameter] public string Uid { get; set; } = "";
+    [Parameter] public string EventKey { get; set; } = "";
     private SecretSantaEvent? Selected;
     private bool Owner => Selected?.IsOwner(Auth.Login!.Login) == true;
-    private string MatchUrl => Navigation.ToAbsoluteUri($"/{Uid}/WhoAmISecretSantaFor").ToString();
+    private string MatchUrl => Navigation.ToAbsoluteUri(Selected!.MatchPath).ToString();
     private string? copyStatus, archiveStatus;
     private bool manualCopy, archiving;
     private static string Initial(string name) =>
@@ -103,8 +104,8 @@ else
 
     protected override void OnParametersSet()
     {
-        if (Uid == Selected?.Uid) return;
-        Selected = SantaEvents.Events.FirstOrDefault(e => e.Uid == Uid);
+        if (Selected?.MatchesKey(EventKey) == true) return;
+        Selected = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
         copyStatus = archiveStatus = null;
         manualCopy = false;
     }
