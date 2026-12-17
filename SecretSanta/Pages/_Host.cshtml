@@ -89,6 +89,30 @@
     window.addEventListener('storage', e => {
         if (e.key === 'santa-session-changed') location.reload();
     });
+    function showRecipientDialog(dialog) {
+        if (!dialog?.isConnected) return;
+        if (!dialog.open) {
+            dialog.oncancel = event => {
+                event.preventDefault();
+                dialog.querySelector('[data-cancel]').click();
+            };
+            dialog.showModal();
+        }
+        dialog.querySelector('.mail-body').scrollTop = 0;
+        dialog.querySelector('h3').focus({preventScroll: true});
+    }
+    document.addEventListener('toggle', event => {
+        const section = event.target;
+        if (!section.matches?.('.tool-menu details[open]') ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // Reveal just the first guest or setting, keeping its heading on screen.
+        const first = section.querySelector('.match-status-list li, .person-row, .event-settings .text-muted');
+        if (!first) return;
+        const needed = first.getBoundingClientRect().bottom + 16 - window.innerHeight;
+        const room = section.getBoundingClientRect().top - 16;
+        const top = Math.min(needed, room);
+        if (top > 0) window.scrollBy({ top, behavior: 'smooth' });
+    }, true);
     function focusLetterButton() {
         document.querySelector('[data-open]')?.focus();
     }

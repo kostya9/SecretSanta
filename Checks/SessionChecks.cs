@@ -85,7 +85,9 @@ static class SessionChecks
             Assert(eventPage.Contains(party.MatchPath) && shortPage.Contains(party.MatchPath)
                 && shortPage.Contains("Send match links via Telegram") && !shortPage.Contains("WhoAmISecretSantaFor"));
             Assert((await client.GetStringAsync($"/NewEvent?from={party.ShareSlug}")).Contains("Remove Guest"));
-            Assert(eventPage.Contains("Send match links via Telegram") && eventPage.Contains("Reuse this guest list")
+            Assert(eventPage.Contains("Send match links via Telegram") && !eventPage.Contains("/NewEvent?from=")
+                && Regex.Matches(eventPage, "class=\"roster\"").Count == 1 && eventPage.Contains("match-status-list")
+                && Regex.Matches(eventPage, "href=\"https://t.me/previous_guest\"").Count == 1
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
             await CheckMatchStatus(host.Services, client, auth, directory, party);
             await CheckMatchLinks(host.Services, auth, directory, party);

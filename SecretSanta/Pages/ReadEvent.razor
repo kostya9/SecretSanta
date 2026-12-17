@@ -34,55 +34,44 @@
                     <small>@T["OnlyYou"] @T["ViewNotice"]</small>
                 </div>
             </div>
-            <section class="content tools">
-                <h2 class="trim">@(Owner ? T["Host"] : T["Details"]) <img src="img/holly.svg" alt="" /></h2>
-                <button class="action" data-copy-link="@party.MatchPath" @onclick="Copy">
-                    <Icon Name="copy" /> <span>@T["CopyLink"]</span><Icon Name="link" />
-                </button>
-                <div role="status">@copyStatus</div>
-                @if (manualCopy)
-                {
-                    <input readonly class="input" aria-label="@T["CopyLink"]" value="@MatchUrl" />
-                }
-                @if (Auth.IsAdmin && Owner)
-                {
-                    <ShareMatchLinks @key="(party.Uid, party.Archived)" Uid="@party.Uid" Archived="party.Archived" />
-                }
-                <details class="roster">
-                    <summary class="action">
-                        <Icon Name="people" /><span>@T["GuestList"] (@party.TelegramUsers.Count())</span>
-                        <span class="faces" aria-hidden="true">
-                            @foreach (var member in party.TelegramUsers.Take(3))
-                            {
-                                <span>@Initial(member.Name)</span>
-                            }
-                        </span>
-                        <Icon Name="down" />
-                    </summary>
+            <section class="content tools" aria-labelledby="tools-title">
+                <header class="tools-heading">
+                    <h2 id="tools-title">@(Owner ? T["Host"] : T["Details"]) <img src="img/holly.svg" alt="" /></h2>
+                    <a class="back" href="/"><Icon Name="back" /> @T["MyEvents"]</a>
+                </header>
+                <div class="tool-menu">
+                    <button class="action share-action copy-link" data-copy-link="@party.MatchPath" @onclick="Copy">
+                        <Icon Name="@(Copied ? "check" : "link")" />
+                        <span>@T[Copied ? "CopiedShort" : "CopyLink"]</span>
+                    </button>
+                    <div role="status" class="@(manualCopy ? "copy-help" : "sr-only")">@copyStatus</div>
+                    @if (manualCopy)
+                    {
+                        <input readonly class="input" aria-label="@T["CopyLink"]" value="@MatchUrl" />
+                    }
                     @if (Auth.IsAdmin && Owner)
                     {
-                        <a class="link" href="@($"/NewEvent?from={party.ShareSlug}")">Reuse this guest list in a new event</a>
+                        <ShareMatchLinks @key="(party.Uid, party.Archived)" Party="party" Archived="party.Archived" />
                     }
-                    @foreach (var member in party.TelegramUsers)
+                    else
                     {
-                        <a class="person-row" href="https://t.me/@member.TelegramLogin" target="_blank" rel="noopener noreferrer">
-                            <strong>@member.Name</strong><span>@@@member.TelegramLogin</span>
-                        </a>
+                        <GuestRoster Members="party.TelegramUsers" />
                     }
-                </details>
-                @if (Owner)
-                {
-                    <details>
-                        <summary>@T["Settings"]</summary>
-                        <label class="check">
-                            <input type="checkbox" checked="@party.Archived" disabled="@archiving" @onchange="SetArchived" />
-                            @T["ArchiveEvent"]
-                        </label>
-                        <p class="text-muted">@T["ArchiveHint"]</p>
-                        <p role="status">@archiveStatus</p>
-                    </details>
-                }
-                <a class="back" href="/"><Icon Name="back" /> @T["MyEvents"]</a>
+                    @if (Owner)
+                    {
+                        <details class="event-settings">
+                            <summary class="action">
+                                <Icon Name="settings" /><span>@T["Settings"]</span><Icon Name="down" />
+                            </summary>
+                            <label class="check">
+                                <input type="checkbox" checked="@party.Archived" disabled="@archiving" @onchange="SetArchived" />
+                                @T["ArchiveEvent"]
+                            </label>
+                            <p class="text-muted">@T["ArchiveHint"]</p>
+                            <p role="status">@archiveStatus</p>
+                        </details>
+                    }
+                </div>
             </section>
         </div>
     </PrivateLetter>
@@ -99,27 +88,34 @@ else
     private string MatchUrl => Navigation.ToAbsoluteUri(Selected!.MatchPath).ToString();
     private string? copyStatus, archiveStatus;
     private bool manualCopy, archiving;
-    private static string Initial(string name) =>
-        string.IsNullOrWhiteSpace(name) ? "★" : System.Globalization.StringInfo.GetNextTextElement(name.Trim()).ToUpperInvariant();
+    private bool Copied => !manualCopy && copyStatus is not null;
+    private int copyAttempt;
 
     protected override void OnParametersSet()
     {
         if (Selected?.MatchesKey(EventKey) == true) return;
         Selected = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
+        copyAttempt++;
         copyStatus = archiveStatus = null;
         manualCopy = false;
     }
 
     private async Task Copy()
     {
+        var attempt = ++copyAttempt;
         try
         {
             await Js.InvokeVoidAsync("navigator.clipboard.writeText", MatchUrl);
+            if (attempt != copyAttempt) return;
             manualCopy = false;
             copyStatus = T["Copied"];
+            StateHasChanged();
+            await Task.Delay(2500);
+            if (attempt == copyAttempt) copyStatus = null;
         }
         catch (JSException)
         {
+            if (attempt != copyAttempt) return;
             manualCopy = true;
             copyStatus = T["CopyManually"];
         }
