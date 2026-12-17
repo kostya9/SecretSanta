@@ -248,7 +248,7 @@ static class SessionChecks
         foreach (var letter in new[] { html, pretty })
         {
             Assert(letter.Contains("img/sealed.svg") && Regex.IsMatch(letter, "<button[^>]* data-open") && !letter.Contains("match-status-list"));
-            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<section[^>]* data-open-letter") && !letter.Contains("img/opened.svg"));
+            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<[^>]+ data-open-letter") && !letter.Contains("img/opened.svg"));
         }
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));

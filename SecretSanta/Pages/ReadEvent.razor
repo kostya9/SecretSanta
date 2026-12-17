@@ -30,7 +30,7 @@
                             <span><Icon Name="gift" /> @price.Value @price.Currency @T["Limit"]</span>
                         }
                     </div>
-                    <button class="btn" data-open @onclick="openLetter"><Icon Name="lock" /> @T["OpenLetter"]</button>
+                    <button class="btn" data-open aria-haspopup="dialog" @onclick="openLetter"><Icon Name="lock" /> @T["OpenLetter"]</button>
                     <small>@T["OnlyYou"] @T["ViewNotice"]</small>
                 </div>
             </div>

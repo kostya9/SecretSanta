@@ -130,7 +130,7 @@ footer .link { font-size: .88rem; }
 .directory details, .person, .guest-option { border-bottom: 1px solid var(--line); }
 
 /* Event tools */
-html:has(.event-view) { scrollbar-gutter: stable; }
+html:has(.event-view, .reveal) { scrollbar-gutter: stable; }
 .welcome .tools {
     gap: 1rem; background: var(--card); border: 1px solid #d9c7a3; border-radius: 20px;
     width: calc(100% - 2 * var(--gutter)); padding: .9rem 1rem 1.1rem;
@@ -229,19 +229,44 @@ details[open] { padding-bottom: .75rem; }
 /* Private letter */
 .letter { display: block; width: min(12rem, 55%); margin: .5rem auto; }
 .reveal { gap: 1.25rem; max-width: 31rem; padding-top: 2rem; }
+.private-letter {
+    --edge: clamp(.85rem, 4vw, 1.5rem);
+    position: fixed; inset: 0; margin: auto; width: min(28rem, calc(100% - 1.5rem));
+    max-width: 100%; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem);
+    padding: 0; border: 1px solid var(--line); border-radius: 22px; color: var(--ink);
+    background: var(--paper); box-shadow: 0 14px 60px #08261d59; text-align: center;
+}
+.private-letter[open] { display: flex; flex-direction: column; }
+.private-letter::backdrop { background: #072d24ad; backdrop-filter: blur(3px); }
+.letter-body {
+    padding: var(--edge); overflow-y: auto; overscroll-behavior: contain;
+    outline-offset: -4px; border-radius: 22px 22px 0 0;
+}
+.letter-art { display: flex; align-items: end; justify-content: center; margin: .75rem auto; }
+.letter-art img { width: min(42%, 8rem, 19svh); height: auto; }
+.letter-art img + img { margin-left: -.6rem; }
+.private-letter .btn {
+    width: auto; margin: 0 var(--edge) var(--edge); flex: none;
+}
 .stationery {
-    display: grid; justify-items: center; gap: .65rem; position: relative;
-    width: 100%; padding: 1.85rem; background: var(--card); border-radius: 12px;
+    display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: .5rem; position: relative;
+    width: 100%; padding: 1.5rem 1rem; background: var(--card); border-radius: 12px;
     box-shadow: 0 5px 18px #583a1810; border: 1px solid var(--line);
 }
 .stationery::before, .stationery::after { content: "✦"; position: absolute; color: var(--gold); }
 .stationery::before { left: 1rem; top: .8rem; }
 .stationery::after { right: 1rem; bottom: .8rem; }
+.stationery h2 { font-size: clamp(2rem, 9.5vw, 2.6rem); letter-spacing: -.02em; }
 .stationery .link { font-size: 1.1rem; }
 .notice { background: #fff0bf; padding: .8rem var(--gutter); text-align: center; font-weight: 600; }
+@media (max-height: 480px) {
+    .private-letter { --edge: .75rem; }
+    .letter-art { display: none; }
+    .stationery { margin-top: .5rem; padding-block: .9rem; gap: .2rem; }
+}
 @media (prefers-reduced-motion:no-preference) {
-    .stationery { animation: unfold .32s ease-out; }
-    @keyframes unfold { from { opacity: 0; transform: translateY(-15px) rotate(-2deg); } }
+    .private-letter[open] { animation: unfold .2s ease-out; }
+    @keyframes unfold { from { opacity: 0; scale: .98; } }
 }
 
 /* Forms and review */
@@ -355,15 +380,8 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .greeting { display: flex; align-items: center; gap: .85rem; }
 .greeting .helper { width: min(28%, 6rem); }
 .welcome .centered > .helper { width: clamp(7rem,31vw,9.25rem); margin: -4.5rem auto -.8rem; position: relative; }
-.stationery .helper { position: absolute; top: -4.9rem; right: -.35rem; width: 6.6rem; transform: rotate(9deg); }
-.reveal[data-open-letter] .letter { width: min(41%, 10rem); }
-.reveal[data-open-letter] { gap: 1.7rem; }
-.reveal[data-open-letter] .stationery { margin-top: .6rem; }
 @media (min-width: 860px) {
     .welcome .centered > .helper { margin: -1rem auto -.5rem; }
-}
-@media (max-width: 365px) {
-    .stationery .helper { width: 5.4rem; top: -3.9rem; }
 }
 @media (prefers-reduced-motion:no-preference) {
     .helper { animation: arrive .44s ease-out; }
@@ -372,7 +390,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 
 /* Telegram recipient selection and preview */
 .match-links [role=status]:not(:empty) { margin: 0 0 1rem; font-weight: 700; }
-body:has(.mailing[open]) { overflow: hidden; }
+body:has(dialog[open]) { overflow: hidden; }
 .mailing {
     position: fixed; inset: 0; margin: auto; padding: 0; width: min(32rem,100%);
     max-width: 100%; max-height: 92vh; max-height: 92dvh; border: 0; border-radius: 20px;
