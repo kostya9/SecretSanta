@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace SecretSanta.Domain;
 
@@ -13,6 +14,17 @@ public record MaxPrice(int Value, string Currency);
 
 public record Metadata(JsonDocument Content)
 {
+    public string Language => Content.RootElement.TryGetProperty("language", out var language)
+        && language.ValueKind == JsonValueKind.String && language.GetString() == "uk" ? "uk" : "en";
+
+    public Metadata WithLanguage(string language)
+    {
+        if (language is not ("uk" or "en")) throw new ArgumentOutOfRangeException(nameof(language));
+        var settings = JsonObject.Create(Content.RootElement)!;
+        settings["language"] = language;
+        return new Metadata(JsonSerializer.SerializeToDocument(settings));
+    }
+
     public bool TryGetPrice([NotNullWhen(true)] out MaxPrice? price)
     {
         if (Content.RootElement.TryGetProperty(MaxPriceKey, out var maxPrice))
@@ -51,7 +63,7 @@ public class SecretSantaEvent
 
     public string Name { get; }
 
-    public Metadata Metadata { get; }
+    public Metadata Metadata { get; internal set; }
 
     public bool Archived { get; private set; }
 

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SecretSanta.Domain.State;
 
 namespace SecretSanta.Domain.Data;
 
@@ -78,6 +79,21 @@ public class Persistence
         }
 
         return events.ToArray();
+    }
+
+    public async Task SaveLanguage(TelegramAuth auth, SecretSantaEvent santaEvent, string language)
+    {
+        if (!auth.IsLoggedIn || auth.Login is not { } login || !santaEvent.IsOwner(login.Login))
+            throw new UnauthorizedAccessException();
+
+        await using var db = await _dbContextFactory.CreateDbContextAsync();
+        var stored = await db.Events.SingleAsync(e => e.Uid == santaEvent.Uid);
+        if (!stored.OwnerId.Equals(login.Login, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException();
+        var updated = new Metadata(stored.Metadata).WithLanguage(language);
+        stored.Metadata = updated.Content;
+        await db.SaveChangesAsync();
+        santaEvent.Metadata = updated;
     }
 
     public async Task SaveArchived(SecretSantaEvent santaEvent)

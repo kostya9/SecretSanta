@@ -42,6 +42,7 @@
             <input class="input" required autocomplete="nickname" @bind="LoggedInName" @bind:event="oninput" />
             <small>@@@Auth.Login!.Login</small>
         </label>
+        <EventLanguagePicker @bind-Value="eventLanguage" />
         <label class="check"><input type="checkbox" @bind="_enabledPrice" /> @T["SetBudget"]</label>
         @if (_enabledPrice)
         {
@@ -282,7 +283,7 @@
     {
         if (!CanSave || saving || step != 3) return;
 
-        var metadataNode = new JsonObject();
+        var metadataNode = new JsonObject { ["language"] = eventLanguage };
 
         if (_enabledPrice)
         {
@@ -317,6 +318,7 @@
     public string? NewMemberName { get; set; }
     public string? NewMemberLogin { get; set; }
     public string? EventName { get; set; }
+    private string eventLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk" ? "uk" : "en";
     public string? LoggedInName { get; set; }
     public int? Price { get; set; }
     public string? Currency { get; set; }

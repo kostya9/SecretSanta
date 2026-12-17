@@ -51,7 +51,7 @@
                     }
                     @if (Auth.IsAdmin && Owner)
                     {
-                        <ShareMatchLinks @key="(party.Uid, party.Archived)" Party="party" Archived="party.Archived" />
+                        <ShareMatchLinks @key="party.Uid" Party="party" />
                     }
                     else
                     {
@@ -63,6 +63,8 @@
                             <summary class="action">
                                 <Icon Name="settings" /><span>@T["Settings"]</span><Icon Name="down" />
                             </summary>
+                            <EventLanguagePicker Value="@party.Metadata.Language" ValueChanged="SetLanguage" Disabled="savingLanguage" />
+                            <p role="status">@languageStatus</p>
                             <label class="check">
                                 <input type="checkbox" checked="@party.Archived" disabled="@archiving" @onchange="SetArchived" />
                                 @T["ArchiveEvent"]
@@ -86,8 +88,8 @@ else
     private SecretSantaEvent? Selected;
     private bool Owner => Selected?.IsOwner(Auth.Login!.Login) == true;
     private string MatchUrl => Navigation.ToAbsoluteUri(Selected!.MatchPath).ToString();
-    private string? copyStatus, archiveStatus;
-    private bool manualCopy, archiving;
+    private string? copyStatus, archiveStatus, languageStatus;
+    private bool manualCopy, archiving, savingLanguage;
     private bool Copied => !manualCopy && copyStatus is not null;
     private int copyAttempt;
 
@@ -96,7 +98,7 @@ else
         if (Selected?.MatchesKey(EventKey) == true) return;
         Selected = SantaEvents.Events.FirstOrDefault(e => e.MatchesKey(EventKey));
         copyAttempt++;
-        copyStatus = archiveStatus = null;
+        copyStatus = archiveStatus = languageStatus = null;
         manualCopy = false;
     }
 
@@ -119,6 +121,24 @@ else
             manualCopy = true;
             copyStatus = T["CopyManually"];
         }
+    }
+
+    private async Task SetLanguage(string language)
+    {
+        if (!Owner || Selected is not { } party || savingLanguage || language == party.Metadata.Language) return;
+        savingLanguage = true;
+        languageStatus = null;
+        try
+        {
+            await Persistence.SaveLanguage(Auth, party, language);
+            if (party == Selected)
+                languageStatus = language == "uk" ? "Збережено. Повідомлення надходитимуть українською." : "Saved. Messages will be in English.";
+        }
+        catch
+        {
+            if (party == Selected) languageStatus = T["LanguageError"];
+        }
+        finally { savingLanguage = false; }
     }
 
     private async Task SetArchived(ChangeEventArgs args)

@@ -106,7 +106,7 @@
         if (!section.matches?.('.tool-menu details[open]') ||
             matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         // Reveal just the first guest or setting, keeping its heading on screen.
-        const first = section.querySelector('.match-status-list li, .person-row, .event-settings .text-muted');
+        const first = section.querySelector('li, .person-row, .event-settings .text-muted');
         if (!first) return;
         const needed = first.getBoundingClientRect().bottom + 16 - window.innerHeight;
         const room = section.getBoundingClientRect().top - 16;

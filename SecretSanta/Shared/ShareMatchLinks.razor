@@ -124,7 +124,7 @@
                     {
                         <p class="text-muted">Recovered account. Verify the username before retrying.</p>
                     }
-                    var card = MatchLinks.Message(preview[0].Slug, Archived);
+                    var card = MatchLinks.Message(preview[0], Archived);
                     <div class="postcard-preview">
                         <img src="@MatchPostcard.Image" width="1536" height="1024"
                              alt="Santa dancing the hopak with a sealed letter beside a Christmas tree" />
@@ -169,7 +169,8 @@
 @code {
     [Parameter, EditorRequired] public SecretSantaEvent Party { get; set; } = null!;
     private string Uid => Party.Uid;
-    [Parameter, EditorRequired] public bool Archived { get; set; }
+    private bool Archived => Party.Archived;
+    private string? loadedLanguage;
     private MatchContact[] contacts = [];
     private MatchContact[]? preview;
     private readonly HashSet<MatchContact> selected = [];
@@ -190,7 +191,13 @@
 
     private static string Stamp(DateTime date) => date.ToString("dd MMM yyyy · HH:mm 'UTC'");
 
-    protected override Task OnInitializedAsync() => Refresh();
+    protected override async Task OnParametersSetAsync()
+    {
+        // Refresh postcard data in place so a language change doesn't collapse the guest list.
+        if (loadedLanguage == Party.Metadata.Language) return;
+        loadedLanguage = Party.Metadata.Language;
+        await Refresh();
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {

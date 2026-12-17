@@ -164,7 +164,10 @@ html:has(.event-view) { scrollbar-gutter: stable; }
     border-color: #8db9ce; box-shadow: 0 3px 0 #abcddb;
 }
 .tools .share-action:active { transform: translateY(2px); box-shadow: none; }
-.copy-help, .tool-menu .input { margin-bottom: .75rem; }
+.copy-help, .tool-menu > .input { margin-bottom: .75rem; }
+#event-language { margin-block: .4rem; }
+.event-settings .check { margin-top: .75rem; border-top: 1px solid var(--line); }
+.event-settings [role=status] { margin-top: .5rem; }
 .tool-menu details { border-top: 1px solid var(--line); }
 .tool-menu summary {
     list-style: none; min-height: 4rem; font-size: 1.06rem; font-weight: 675;
