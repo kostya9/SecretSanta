@@ -34,18 +34,10 @@
 </div>
 
 <script>
-    function showPrivateLetter(card) {
-        const dialog = card?.closest('[data-open-letter]');
-        if (!dialog?.isConnected || dialog.hidden) return false;
-        if (document.hidden) {
-            sealLetter();
-            return false;
-        }
-        dialog.oncancel = event => {
-            event.preventDefault();
-            sealLetter();
-        };
-        dialog.showModal();
+    // Measure the actual reveal. A late server reply must never open a dismissed letter.
+    function waitForLetterView(name) {
+        const dialog = name?.closest('.private-letter');
+        if (!name?.isConnected || !dialog?.open || document.hidden) return false;
         return new Promise(resolve => {
             let inView = false;
             let timer;
@@ -54,7 +46,7 @@
                 check();
             }, { threshold: .5 });
             const removal = new MutationObserver(() => {
-                if (!card.isConnected || !dialog.open) finish(false);
+                if (!name.isConnected || !dialog.open) finish(false);
             });
             function finish(viewed) {
                 clearTimeout(timer);
@@ -67,11 +59,11 @@
                 clearTimeout(timer);
                 if (inView && document.visibilityState === 'visible') {
                     timer = setTimeout(() => {
-                        if (dialog.open && card.isConnected && inView && document.visibilityState === 'visible') finish(true);
+                        if (dialog.open && name.isConnected && inView && document.visibilityState === 'visible') finish(true);
                     }, 500);
                 }
             }
-            viewport.observe(card);
+            viewport.observe(name);
             removal.observe(document.body, { childList: true, subtree: true });
             removal.observe(dialog, { attributes: true, attributeFilter: ['open'] });
             document.addEventListener('visibilitychange', check);
@@ -137,15 +129,25 @@
         const top = Math.min(needed, room);
         if (top > 0) window.scrollBy({ top, behavior: 'smooth' });
     }, true);
-    // Conceal the letter locally even when the Blazor connection is slow.
+    // Both opening and hiding are local. Blazor supplies the recipient after the click.
     function sealLetter() {
-        document.querySelector('[data-open-letter]:not([hidden]) [data-hide]')?.click();
+        document.querySelector('.private-letter[open] [data-hide]')?.click();
     }
     document.addEventListener('click', event => {
-        const letter = event.target.closest('[data-hide]')?.closest('[data-open-letter]');
+        if (event.target.closest('[data-open]:enabled')) {
+            const dialog = document.querySelector('.private-letter');
+            if (!dialog || dialog.open || document.hidden) return;
+            dialog.oncancel = event => {
+                event.preventDefault();
+                sealLetter();
+            };
+            dialog.showModal();
+            dialog.querySelector('.letter-body').scrollTop = 0;
+            return;
+        }
+        const letter = event.target.closest('[data-hide]')?.closest('.private-letter');
         if (!letter) return;
         letter.close();
-        letter.hidden = true;
         document.querySelector('[data-open]')?.focus({preventScroll: true});
     }, true);
     document.addEventListener('visibilitychange', () => { if (document.hidden) sealLetter(); });

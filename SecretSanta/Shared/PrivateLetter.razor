@@ -24,35 +24,42 @@ else
         <img class="letter" src="img/sealed.svg" alt="" />
         <h1>@T["JustYou"]</h1>
         <div class="dock">
-            <button class="btn" data-open aria-haspopup="dialog" @onclick="Open"><Icon Name="lock" /> @T["OpenLetter"]</button>
+            <button class="btn" data-open aria-haspopup="dialog" disabled="@(!RendererInfo.IsInteractive)" @onclick="Open">
+                <Icon Name="lock" /> @T["OpenLetter"]
+            </button>
         </div>
     </section>
 }
 
-@if (revealed && Party.GetOpponentFor(Auth.Login?.Login) is { } recipient)
-{
-    <dialog class="private-letter" data-open-letter aria-labelledby="letter-prompt letter-recipient">
-        <div class="letter-body" role="region" aria-labelledby="letter-event" tabindex="0" autofocus>
-            <p class="eyebrow" id="letter-event">@Party.Name</p>
-            <div class="letter-art">
-                <img src="img/opened.svg" width="174" height="138" alt="" />
-                <img src="img/santa.svg" width="258" height="219" alt="" />
-            </div>
-            <div class="stationery" @ref="matchCard">
-                <p id="letter-prompt">@T["BuyPresentFor"]</p>
-                <h2 id="letter-recipient">@recipient.Name</h2>
+@* The browser can open the paper immediately. Only a deliberate request renders a match. *@
+<dialog class="private-letter" aria-labelledby="letter-event">
+    <div class="letter-body" role="region" aria-labelledby="letter-event" tabindex="0" autofocus>
+        <p class="eyebrow" id="letter-event">@Party.Name</p>
+        <div class="letter-art">
+            <img src="img/opened.svg" width="174" height="138" fetchpriority="low" alt="" />
+            <img src="img/santa.svg" width="258" height="219" fetchpriority="low" alt="" />
+        </div>
+        <div class="stationery" aria-live="polite" aria-atomic="true">
+            <p>@T["BuyPresentFor"]</p>
+            @if (revealed && Party.GetOpponentFor(Auth.Login?.Login) is { } recipient)
+            {
+                <h2 id="letter-recipient" data-open-letter @ref="recipientName">@recipient.Name</h2>
                 <a class="link" href="https://t.me/@recipient.TelegramLogin" target="_blank" rel="noopener noreferrer">
                     @@@recipient.TelegramLogin
                 </a>
-                @if (Party.Metadata.TryGetPrice(out var limit))
-                {
-                    <p>@T["GiftLimit"] · <strong>@limit.Value @limit.Currency</strong></p>
-                }
-            </div>
+            }
+            else
+            {
+                <span class="letter-pending">@T["OpeningLetter"]</span>
+            }
+            @if (Party.Metadata.TryGetPrice(out var limit))
+            {
+                <p>@T["GiftLimit"] · <strong>@limit.Value @limit.Currency</strong></p>
+            }
         </div>
-        <button class="btn" data-hide @onclick="Hide"><Icon Name="hide" /> @T["HideMatch"]</button>
-    </dialog>
-}
+    </div>
+    <button class="btn" data-hide @onclick="Hide"><Icon Name="hide" /> @T["HideMatch"]</button>
+</dialog>
 
 @code {
     [Parameter, EditorRequired] public SecretSantaEvent Party { get; set; } = default!;
@@ -60,7 +67,7 @@ else
 
     private bool revealed;
     private bool opening;
-    private ElementReference matchCard;
+    private ElementReference recipientName;
     private readonly CancellationTokenSource lifetime = new();
 
     private void Open()
@@ -81,7 +88,7 @@ else
         var viewer = Auth.Id;
         try
         {
-            var visible = await Js.InvokeAsync<bool>("showPrivateLetter", lifetime.Token, matchCard);
+            var visible = await Js.InvokeAsync<bool>("waitForLetterView", lifetime.Token, recipientName);
             if (visible && revealed && !lifetime.IsCancellationRequested && Auth.Id == viewer)
                 await Links.RecordView(Auth, Party.Uid);
         }

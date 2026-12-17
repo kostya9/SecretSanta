@@ -26,7 +26,9 @@
                             <span><Icon Name="gift" /> @price.Value @price.Currency @T["Limit"]</span>
                         }
                     </div>
-                    <button class="btn" data-open aria-haspopup="dialog" @onclick="openLetter"><Icon Name="lock" /> @T["OpenLetter"]</button>
+                    <button class="btn" data-open aria-haspopup="dialog" disabled="@(!RendererInfo.IsInteractive)" @onclick="openLetter">
+                        <Icon Name="lock" /> @T["OpenLetter"]
+                    </button>
                 </div>
             </div>
             <section class="content tools" aria-labelledby="tools-title">

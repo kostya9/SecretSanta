@@ -265,6 +265,15 @@ static class SessionChecks
         Console.WriteLine("Telegram owner invite JSON, chat identity, grant visibility, replay and opt-out checks passed.");
     }
 
+    private static void CheckSealedLetter(string page)
+    {
+        var dialog = Regex.Match(page, @"<dialog class=""private-letter""[^>]*>(.*?)</dialog>", RegexOptions.Singleline);
+        Assert(dialog.Success && !Regex.IsMatch(dialog.Value, @"<dialog[^>]*\sopen\b"));
+        Assert(dialog.Value.Contains("letter-pending") && !dialog.Value.Contains("data-open-letter")
+            && !dialog.Value.Contains("letter-recipient") && !dialog.Value.Contains("https://t.me/")
+            && !dialog.Value.Contains("previous_guest") && !dialog.Value.Contains(">Guest<"));
+    }
+
     private static async Task CheckMatchStatus(IServiceProvider services, HttpClient client, TelegramAuth admin,
         BotDirectory directory, SecretSantaEvent party)
     {
@@ -287,7 +296,8 @@ static class SessionChecks
             Assert(!letter.Contains("Privacy") && !letter.Contains("the time you first open"));
             Assert(!letter.Contains("Got a moment to yourself"));
             Assert(letter.Contains("img/sealed.svg") && Regex.IsMatch(letter, "<button[^>]* data-open") && !letter.Contains("match-status-list"));
-            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<[^>]+ data-open-letter") && !letter.Contains("img/opened.svg"));
+            Assert(!letter.Contains("previous_guest"));
+            CheckSealedLetter(letter);
         }
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));
@@ -298,6 +308,7 @@ static class SessionChecks
         Assert(failed.Id == 123456 && failed.AttemptedAt != null && failed.Failure == "Test failure (403)");
         var eventUrl = $"/{party.Uid}/selected";
         var page = await client.GetStringAsync(eventUrl);
+        CheckSealedLetter(page);
         Assert(page.Contains("Test failure (403)") && page.Contains("Retry for Guest") && page.Contains("Not sent"));
         await directory.SetDeactivated(admin, 123456, true);
         Assert(!(await client.GetStringAsync(eventUrl)).Contains("Retry for Guest"));

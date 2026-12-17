@@ -260,13 +260,16 @@ details[open] { padding-bottom: .75rem; }
 .reveal { gap: 1.25rem; max-width: 31rem; padding-top: 2rem; }
 .private-letter {
     --edge: clamp(.85rem, 4vw, 1.5rem);
+    display: flex; flex-direction: column; contain: layout paint;
     position: fixed; inset: 0; margin: auto; width: min(28rem, calc(100% - 1.5rem));
     max-width: 100%; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem);
     padding: 0; border: 1px solid var(--line); border-radius: 22px; color: var(--ink);
-    background: var(--paper); box-shadow: 0 14px 60px #08261d59; text-align: center;
+    background: var(--paper); box-shadow: 0 8px 24px #08261d45; text-align: center;
 }
-.private-letter[open] { display: flex; flex-direction: column; }
-.private-letter::backdrop { background: #072d24ad; backdrop-filter: blur(3px); }
+/* Lay out the empty letter before the tap, then composite it separately from the page. */
+.private-letter:not([open]) { visibility: hidden; pointer-events: none; }
+.private-letter[open], .private-letter::backdrop { transform: translateZ(0); }
+.private-letter::backdrop { background: #072d24da; }
 .letter-body {
     padding: var(--edge); overflow-y: auto; overscroll-behavior: contain;
     outline-offset: -4px; border-radius: 22px 22px 0 0;
@@ -278,25 +281,30 @@ details[open] { padding-bottom: .75rem; }
     width: auto; margin: 0 var(--edge) var(--edge); flex: none;
 }
 .stationery {
-    display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: .5rem; position: relative;
+    --name-size: clamp(2rem, 9.5vw, 2.6rem);
+    --row-gap: .5rem;
+    display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: var(--row-gap); position: relative;
     width: 100%; padding: 1.5rem 1rem; background: var(--card); border-radius: 12px;
     box-shadow: 0 5px 18px #583a1810; border: 1px solid var(--line);
 }
 .stationery::before, .stationery::after { content: "✦"; position: absolute; color: var(--gold); }
 .stationery::before { left: 1rem; top: .8rem; }
 .stationery::after { right: 1rem; bottom: .8rem; }
-.stationery h2 { font-size: clamp(2rem, 9.5vw, 2.6rem); letter-spacing: -.02em; }
+.stationery h2 { font-size: var(--name-size); letter-spacing: -.02em; }
 .stationery .link { font-size: 1.1rem; }
+/* Reserve one line for the name and the 44px Telegram link while the match arrives. */
+.letter-pending {
+    display: grid; place-items: center; color: var(--muted);
+    min-height: calc(var(--name-size) * 1.15 + var(--row-gap) + 44px);
+}
+.private-letter[open] .letter-pending { animation: show-wait 0s .2s backwards; }
+@keyframes show-wait { from { visibility: hidden; } }
 .archive-flag { text-align: center; background: var(--sky); padding-block: .35rem; }
 .archive-flag .badge { margin: 0; }
 @media (max-height: 480px) {
     .private-letter { --edge: .75rem; }
     .letter-art { display: none; }
-    .stationery { margin-top: .5rem; padding-block: .9rem; gap: .2rem; }
-}
-@media (prefers-reduced-motion:no-preference) {
-    .private-letter[open] { animation: unfold .2s ease-out; }
-    @keyframes unfold { from { opacity: 0; scale: .98; } }
+    .stationery { margin-top: .5rem; padding-block: .9rem; --row-gap: .2rem; }
 }
 
 /* Forms and review */
