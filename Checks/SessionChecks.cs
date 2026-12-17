@@ -103,7 +103,7 @@ static class SessionChecks
             Assert(ukAdmin.Contains("Одержувачі оголошення") && ukAdmin.Contains("Деталі чату")
                 && ukAdmin.Contains("Інші події") && ukAdmin.Contains("Написати") && !ukAdmin.Contains("Попередні учасники"));
             Assert(!newEvent.Contains("seal each letter") && !newEvent.Contains("Sets the postcard text"));
-            Assert(WebUtility.HtmlDecode(ukEvent).Contains("Мова повідомлень у Telegram"));
+            Assert(WebUtility.HtmlDecode(ukEvent).Contains("Мова події та повідомлень"));
             Assert(ukHost.Contains("Що означають статуси?"));
             foreach (var ukPage in new[] { ukLetter, ukHost })
             {
@@ -127,6 +127,7 @@ static class SessionChecks
                 && Regex.Matches(eventPage, "class=\"roster\"").Count == 1 && eventPage.Contains("match-status-list")
                 && Regex.Matches(eventPage, "href=\"https://t.me/previous_guest\"").Count == 1
                 && !eventPage.Contains("Confirm and send") && !adminPage.Contains("Send match links via Telegram"));
+            await CheckInvitationLanguage(host, client, auth, party);
             await CheckMatchStatus(host.Services, client, auth, directory, party);
             await CheckMatchLinks(host.Services, auth, directory, party);
             await CheckWriteAccess(host.Services, client, auth, directory);
@@ -205,6 +206,41 @@ static class SessionChecks
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             folder.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckInvitationLanguage(IHost host, HttpClient signedIn, TelegramAuth owner, SecretSantaEvent party)
+    {
+        var persistence = host.Services.GetRequiredService<Persistence>();
+        await persistence.SaveLanguage(owner, party, "uk");
+        using var visitor = host.GetTestClient();
+        visitor.BaseAddress = new Uri("https://localhost");
+        visitor.DefaultRequestHeaders.Add("Accept-Language", "en-US");
+        foreach (var path in new[] { party.MatchPath, party.EventPath.ToUpperInvariant() + "/?from=tg",
+            $"/{party.Uid}/WhoAmISecretSantaFor", $"/{party.Uid.ToUpperInvariant()}/selected" })
+        {
+            using var response = await visitor.GetAsync(path);
+            var login = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+            Assert(login.Contains("<html lang=\"uk\">") && login.Contains("зі списку гостей")
+                && !login.Contains(party.Name) && !login.Contains("previous_guest"));
+            Assert(!response.Headers.GetValues("Set-Cookie").Any(c => c.Contains(".AspNetCore.Culture")));
+            var member = WebUtility.HtmlDecode(await signedIn.GetStringAsync(path));
+            Assert(member.Contains("<html lang=\"uk\">") && member.Contains("Відкрити лист") && !member.Contains("data-open-letter=\"\""));
+        }
+        foreach (var path in new[] { "/", "/admin", "/s/unknown-event", "/NewEvent?from=" + party.ShareSlug,
+            party.EventPath + "?culture=en" })
+            Assert((await visitor.GetStringAsync(path)).Contains("<html lang=\"en\">"));
+
+        using var language = await visitor.GetAsync("/localization?culture=en&redirectUri=/");
+        var preference = language.Headers.GetValues("Set-Cookie").Single(h => h.StartsWith(".AspNetCore.Culture=")).Split(';')[0];
+        visitor.DefaultRequestHeaders.Add("Cookie", preference);
+        Assert((await visitor.GetStringAsync(party.MatchPath)).Contains("Telegram account on the guest list"));
+        using var explicitEnglish = new HttpRequestMessage(HttpMethod.Get, party.EventPath);
+        explicitEnglish.Headers.Add("Cookie", signedIn.DefaultRequestHeaders.GetValues("Cookie").Single() + "; " + preference);
+        using var english = await signedIn.SendAsync(explicitEnglish);
+        Assert((await english.Content.ReadAsStringAsync()).Contains("Open my letter"));
+        await persistence.SaveLanguage(owner, party, "en");
+        Assert((await signedIn.GetStringAsync(party.MatchPath)).Contains("Open my letter"));
+        Console.WriteLine("Ukrainian invitations, legacy routes, preference priority and language isolation passed.");
     }
 
     private static async Task CheckWriteAccess(IServiceProvider services, HttpClient client, TelegramAuth admin,

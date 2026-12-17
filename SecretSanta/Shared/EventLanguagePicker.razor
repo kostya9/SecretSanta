@@ -1,7 +1,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer T
 
 <div>
-    <label class="form-label" for="event-language">@T["TelegramLanguage"]</label>
+    <label class="form-label" for="event-language">@T["EventLanguage"]</label>
     <select id="event-language" class="input" disabled="@Disabled" @bind:get="Value" @bind:set="ValueChanged.InvokeAsync">
         <option value="en" lang="en">English</option>
         <option value="uk" lang="uk">Українська</option>

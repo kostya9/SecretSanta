@@ -83,6 +83,14 @@ public class Startup
             .SetDefaultCulture("en")
             .AddSupportedCultures("en", "uk")
             .AddSupportedUICultures("en", "uk");
+        // Explicit URL and account choices take priority over the invitation and browser.
+        localizeOptions.RequestCultureProviders =
+        [
+            new QueryStringRequestCultureProvider(),
+            new CookieRequestCultureProvider(),
+            new EventCultureProvider(),
+            new AcceptLanguageHeaderRequestCultureProvider()
+        ];
 
         app.UseRequestLocalization(localizeOptions);
 

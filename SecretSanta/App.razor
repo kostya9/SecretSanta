@@ -9,6 +9,7 @@
 @inject TelegramAuth Auth
 @inject UserSantaEvents SantaEvents
 @inject IStringLocalizer Localizer
+@inject NavigationManager Navigation
 @implements IDisposable
 
 <LayoutView Layout="@typeof(MainLayout)">
@@ -53,6 +54,8 @@
 
 @code
 {
+    [Parameter] public bool UsingEventLanguage { get; set; }
+    [Parameter] public bool ExplicitLanguage { get; set; }
     bool loading = true;
 
     protected override async Task OnInitializedAsync()
@@ -74,8 +77,24 @@
         StateHasChanged();
     }
 
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !ExplicitLanguage &&
+            (UsingEventLanguage || System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "uk"))
+            Navigation.LocationChanged += CheckEventLanguage;
+    }
+
+    private void CheckEventLanguage(object? sender, LocationChangedEventArgs args)
+    {
+        // Internal navigation normally keeps the current circuit and its culture.
+        var key = EventCultureProvider.EventKey(new Uri(args.Location).AbsolutePath);
+        var ukrainian = key != null && SantaEvents.Events.Any(e => e.MatchesKey(key) && e.Metadata.Language == "uk");
+        if (UsingEventLanguage != ukrainian) Navigation.Refresh(forceReload: true);
+    }
+
     public void Dispose()
     {
         Auth.AuthChanged -= OnAuthChanged;
+        Navigation.LocationChanged -= CheckEventLanguage;
     }
 }

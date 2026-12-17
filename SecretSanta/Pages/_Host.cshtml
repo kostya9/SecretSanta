@@ -1,9 +1,12 @@
 @page "/"
 @namespace SecretSanta.Pages
+@using Microsoft.AspNetCore.Localization
+@inject Microsoft.Extensions.Localization.IStringLocalizer T
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @{
     Layout = null;
     Response.Headers.CacheControl = "no-store";
+    var provider = HttpContext.Features.Get<IRequestCultureFeature>()?.Provider;
 }
 
 <!DOCTYPE html>
@@ -20,7 +23,9 @@
 </head>
 <body>
 @Html.AntiForgeryToken()
-<component type="typeof(App)" render-mode="ServerPrerendered"/>
+<component type="typeof(App)" render-mode="ServerPrerendered"
+           param-UsingEventLanguage="@(provider is EventCultureProvider)"
+           param-ExplicitLanguage="@(provider is CookieRequestCultureProvider or QueryStringRequestCultureProvider)" />
 
 <div id="blazor-error-ui">
     <environment include="Staging,Production">
@@ -80,13 +85,13 @@
                 body: JSON.stringify(user)
             });
             if (!response.ok) {
-                alert(response.status === 400 ? 'Set a Telegram username and try again.' : 'Session expired. Refresh this page and try again.');
+                alert(response.status === 400 ? @Json.Serialize(T["UsernameNeeded"].Value) : @Json.Serialize(T["SessionExpired"].Value));
                 return;
             }
             try { localStorage.setItem('santa-session-changed', String(Date.now())); } catch {}
             location.reload();
         } catch {
-            alert('Could not reach Secret Santa. Please try again.');
+            alert(@Json.Serialize(T["ConnectionError"].Value));
         }
     }
     window.addEventListener('storage', e => {
@@ -159,6 +164,7 @@
         const widget = document.createElement('script');
         widget.src = 'https://telegram.org/js/telegram-widget.js?22';
         widget.dataset.telegramLogin = 'secret_santa_presents_bot';
+        widget.dataset.lang = document.documentElement.lang;
         widget.dataset.size = 'large';
         widget.dataset.onauth = 'onTelegramAuth(user)';
         widget.onerror = () => {
@@ -171,7 +177,10 @@
 
 <script autostart="false" src="_framework/blazor.server.js"></script>
 <script>
-    Blazor.start().then(() => {
+    // The SignalR request has no event path. Carry the language of this tab into its circuit.
+    Blazor.start({
+        configureSignalR: builder => builder.withUrl('_blazor?culture=' + encodeURIComponent(document.documentElement.lang))
+    }).then(() => {
         Object.defineProperty(Blazor.defaultReconnectionHandler, '_reconnectionDisplay', {
             get() {
                 return this.__reconnectionDisplay;
