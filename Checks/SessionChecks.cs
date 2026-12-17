@@ -45,7 +45,7 @@ static class SessionChecks
                 [new("Host", "test_admin"), new("Guest", "previous_guest")], new Metadata(JsonDocument.Parse("{}")));
             await host.Services.GetRequiredService<Persistence>().SaveEvent(party);
             await db.Database.ExecuteSqlRawAsync(
-                "INSERT INTO roster_lookups VALUES ('previous_guest', 123456, 1, '2026-12-17 00:00:00')");
+                "INSERT INTO roster_lookups (Username,TelegramId,ChatVisible,CheckedAt) VALUES ('previous_guest', 123456, 1, '2026-12-17 00:00:00')");
 
             using var client = host.GetTestClient();
             client.BaseAddress = new Uri("https://localhost");
@@ -65,11 +65,14 @@ static class SessionChecks
             client.DefaultRequestHeaders.Clear();
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie + "; " + session.Split(';')[0]);
             var adminPage = await client.GetStringAsync("/admin");
-            Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 1 eligible selected"));
+            Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 2 eligible selected"));
+            Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
+                && adminPage.Contains("recipient-state recovered") && adminPage.Contains("Export CSV (4)"));
             Assert(adminPage.Contains("Unverified ID 123456") && adminPage.Contains("Previous participants (2)"));
             Assert((await client.GetStringAsync("/NewEvent")).Contains("Past gathering (2)"));
             var boxes = Regex.Matches(adminPage, "<input type=\"checkbox\"[^>]*>").Select(m => m.Value).ToArray();
-            Assert(boxes.Length == 3 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
+            Assert(boxes.Length == 4 && boxes.Count(s => s.Contains("checked") && !s.Contains("disabled")) == 1
+                && boxes.Count(s => !s.Contains("checked") && !s.Contains("disabled")) == 1
                 && boxes.Count(s => s.Contains("disabled") && !s.Contains("checked")) == 2);
             Assert((await client.GetStringAsync("/")).Contains("test_admin"));
             client.DefaultRequestHeaders.Add("RequestVerificationToken", Token(adminPage));

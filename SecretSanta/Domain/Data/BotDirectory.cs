@@ -9,7 +9,8 @@ public record BotUser(long Id, string? Username, string DisplayName, DateTime Fi
     public bool Eligible => Subscribed && !Deactivated;
 }
 public record Roster(string EventId, string EventName, bool Archived, string Login, string Name);
-public record RosterLookup(string Username, long TelegramId, bool ChatVisible, DateTime CheckedAt);
+public record RosterLookup(string Username, long TelegramId, bool ChatVisible, DateTime CheckedAt,
+    bool Deactivated, DateTime? FailedAt, string? Failure);
 public record PastParticipant(string Login, string Names, int EventCount, RosterLookup? Lookup);
 public record Dashboard(BotUser[] Users, Roster[] Members, PastParticipant[] History);
 
@@ -22,8 +23,9 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
         var enabled = command != "/stop";
         var change = command is "/start" or "/stop";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO telegram_users (Id,Username,DisplayName,FirstSeen,LastSeen,Subscribed)
-            VALUES ({id},{username},{name},{now},{now},{enabled})
+            INSERT INTO telegram_users (Id,Username,DisplayName,FirstSeen,LastSeen,Subscribed,Deactivated)
+            VALUES ({id},{username},{name},{now},{now},{enabled},
+                EXISTS(SELECT 1 FROM roster_lookups WHERE TelegramId={id} AND Deactivated=1))
             ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username, DisplayName=excluded.DisplayName,
             LastSeen=excluded.LastSeen, Subscribed=CASE WHEN {change} THEN excluded.Subscribed ELSE Subscribed END
             """);
@@ -33,8 +35,10 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
     {
         await using var db = await factory.CreateDbContextAsync();
         DateTime? failed = error == null ? null : DateTime.UtcNow;
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE telegram_users SET FailedAt={failed}, Failure={error} WHERE Id={id}");
+        if (await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE telegram_users SET FailedAt={failed}, Failure={error} WHERE Id={id}") == 0)
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE roster_lookups SET FailedAt={failed}, Failure={error} WHERE TelegramId={id}");
     }
 
     public async Task<bool> AuthorizeVerifiedLogin(long id, string username)
@@ -63,16 +67,27 @@ public class BotDirectory(IDbContextFactory<SqliteDbContext> factory, IConfigura
     {
         if (!auth.IsAdmin) throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE roster_lookups SET Deactivated={deactivated} WHERE TelegramId={id}");
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE telegram_users SET Deactivated={deactivated} WHERE Id={id}");
+        await transaction.CommitAsync();
     }
 
-    public async Task<bool> CanAnnounce(TelegramAuth auth, long id)
+    public async Task<bool> CanAnnounce(TelegramAuth auth, long id, bool manuallyRecovered = false)
     {
         if (!auth.IsAdmin) throw new UnauthorizedAccessException();
         await using var db = await factory.CreateDbContextAsync();
-        return await db.Database.SqlQuery<long>(
-            $"SELECT Id AS Value FROM telegram_users WHERE Id={id} AND Subscribed=1 AND Deactivated=0").AnyAsync();
+        return await db.Database.SqlQuery<long>($"""
+            SELECT Id AS Value FROM telegram_users WHERE Id={id} AND Subscribed=1 AND Deactivated=0
+            UNION ALL
+            SELECT TelegramId AS Value FROM roster_lookups r
+            WHERE {manuallyRecovered} AND TelegramId={id} AND Deactivated=0
+              AND NOT EXISTS (SELECT 1 FROM telegram_users WHERE Id={id})
+              AND EXISTS (SELECT 1 FROM santa_event_membership m
+                          WHERE r.Username = ltrim(trim(m.telegram_login), '@') COLLATE NOCASE)
+            """).AnyAsync();
     }
 
     public async Task<Dashboard> Read(TelegramAuth auth)

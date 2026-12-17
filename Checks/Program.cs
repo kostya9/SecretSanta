@@ -63,11 +63,33 @@ for (int n = 2; n <= 30; n++) {
 Check((await persistence.GetEventsFor("user0")).Length == 1);
 Check((await directory.Read(auth)).Members.Length == 3);
 await db.Database.ExecuteSqlRawAsync(
-    "INSERT INTO roster_lookups VALUES ('user0', 123456, 1, '2026-12-17 00:00:00')");
+    "INSERT INTO roster_lookups (Username,TelegramId,ChatVisible,CheckedAt) VALUES ('user0', 123456, 1, '2026-12-17 00:00:00')");
 var history = await directory.Read(auth);
 Check(history.History.Length == 3 && history.History.Single(p => p.Login == "User0").Lookup
     is { TelegramId: 123456, ChatVisible: true });
 Check(history.Users.Length == 1 && !await directory.CanAnnounce(auth, 123456));
+var people = Recipient.From(history);
+var recovered = people.Single(p => p.Recovered);
+var audience = new AnnouncementAudience();
+Check(people.Count(audience.Selected) == 1 && !audience.Selected(recovered));
+audience.Clear(people);
+Check(!people.Any(audience.Selected));
+audience.SelectSubscribers();
+Check(!audience.Selected(recovered));
+audience.Toggle(recovered, true);
+var preview = people.Where(audience.Selected).ToArray();
+Check(preview.Length == 2 && preview.Single(p => p.Recovered).Id == 123456);
+Check(await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
+Check(!await directory.CanAnnounce(auth, 999, manuallyRecovered: true));
+await directory.SetDeactivated(auth, recovered.Id, true);
+Check(!await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
+await directory.Observe(recovered.Id, "renamed_guest", "Test", "/start");
+var merged = Recipient.From(await directory.Read(auth));
+Check(merged.Length == 2 && merged.Single(p => p.Id == recovered.Id) is { Recovered: false, Deactivated: true });
+await directory.SetDeactivated(auth, recovered.Id, false);
+await directory.Observe(recovered.Id, "renamed_guest", "Test", "/stop");
+Check(!await directory.CanAnnounce(auth, recovered.Id, manuallyRecovered: true));
+Console.WriteLine("Recovered selection, preview, deduplication and opt-out checks passed.");
 auth.Logout();
 Check(!auth.IsAdmin);
 Console.WriteLine("Directory, authorization, migration and draw checks passed.");

@@ -20,19 +20,23 @@ else
     <div class="directory">
         <div class="admin-nav"><h2 class="page-title">Bot activity</h2><button class="link" disabled="@Locked" @onclick="Refresh">Refresh</button></div>
         <div class="stats">
-            <div><strong>@data.Users.Length</strong>Bot users</div>
+            <div><strong>@data.Users.Length</strong>Tracked chats</div>
             <div><strong>@data.Users.Count(u => u.LastSeen >= cutoff)</strong>Seen · 30d</div>
             <div><strong>@data.Users.Count(u => u.FirstSeen >= cutoff)</strong>New · 30d</div>
             <div><strong>@Events.Count(g => !g.First().Archived) / @Events.Count()</strong>Live / total</div>
         </div>
         <section class="section-box">
             <h3 class="section-title">Announcement recipients</h3>
-            <p class="text-muted">Select private bot chats for this message. Deactivation pauses future announcements until you reactivate the user.</p>
+            <p class="text-muted">Subscribers are selected by default. Choose recovered accounts individually after checking who owns each username.</p>
             <div class="audience-bar">
                 <strong aria-live="polite">@Selected.Length of @EligibleCount eligible selected</strong>
-                <button class="link" disabled="@(Locked || Selected.Length == EligibleCount)" @onclick="SelectAll">Select all</button>
+                <button class="link" disabled="@(Locked || !people.Any(u => !u.Recovered && u.Eligible && !audience.Selected(u)))" @onclick="audience.SelectSubscribers">Select subscribers</button>
                 <button class="link" disabled="@(Locked || Selected.Length == 0)" @onclick="ClearAll">Clear all</button>
             </div>
+            @if (people.Any(u => u.Recovered))
+            {
+                <p><strong>@people.Count(u => u.Recovered) recovered</strong> · @Selected.Count(u => u.Recovered) manually selected</p>
+            }
             <p class="text-muted">Search only filters the list. Selection applies across all results.</p>
             <input class="input" placeholder="Search name, username or ID" aria-label="Search directory" @bind="search" @bind:event="oninput" />
             <div class="admin-nav">
@@ -42,21 +46,22 @@ else
                 </select>
                 <a class="link" download="bot-users.csv" href="@Csv">Export CSV (@Rows.Count())</a>
             </div>
-            @if (data.Users.Length == 0)
+            @if (people.Length == 0)
             {
                 <p>To appear here, participants need to message
                     <a class="link" href="https://t.me/secret_santa_presents_bot?start=register" target="_blank" rel="noopener">the Santa bot</a>
                     privately. Older event rosters are listed separately below.</p>
             }
-            else if (!Rows.Any()) { <p>No matching bot users.</p> }
+            else if (!Rows.Any()) { <p>No matching recipients.</p> }
             @foreach (var u in Rows)
             {
                 <div class="person" @key="u.Id">
                     <label class="recipient">
-                        <input type="checkbox" disabled="@(Locked || !u.Eligible)" checked="@IsSelected(u)"
+                        <input type="checkbox" disabled="@(Locked || !u.Eligible)" checked="@audience.Selected(u)"
                                @onchange="e => Toggle(u, e.Value is true)" />
                         <span>
                             <strong>@u.DisplayName @Handle(u)</strong>
+                            @if (u.Recovered) { <span class="recipient-state recovered">Recovered</span> }
                             <small>@u.Id · @Count(u) events</small>
                         </span>
                     </label>
@@ -65,9 +70,19 @@ else
                     </button>
                     <div class="person-meta">
                         @if (u.Deactivated) { <span class="recipient-state">Deactivated</span> }
-                        @if (!u.Subscribed) { <span class="recipient-state">Opted out</span> }
-                        <p>First @Stamp(u.FirstSeen) · Last @Stamp(u.LastSeen) UTC</p>
-                        @if (u.FailedAt is DateTime failed) { <p class="text-error">Delivery failed @Stamp(failed) · @u.Failure</p> }
+                        @if (u.User is { } chat)
+                        {
+                            @if (!chat.Subscribed) { <span class="recipient-state">Opted out</span> }
+                            <p>First @Stamp(chat.FirstSeen) · Last @Stamp(chat.LastSeen) UTC</p>
+                        }
+                        else if (u.Lookup is { } lookup)
+                        {
+                            <p>@(lookup.ChatVisible ? "Private chat visible at lookup" : "No visible private chat at lookup · delivery may fail")</p>
+                        }
+                        @if ((u.User?.FailedAt ?? u.Lookup?.FailedAt) is DateTime failed)
+                        {
+                            <p class="text-error">Delivery failed @Stamp(failed) · @(u.User?.Failure ?? u.Lookup?.Failure)</p>
+                        }
                     </div>
                 </div>
             }
@@ -90,10 +105,16 @@ else
             {
                 <p class="message-preview">@draft</p>
                 <h4>Recipients (@preview.Length)</h4>
+                @if (preview.Any(p => p.Recovered))
+                {
+                    <p class="text-muted">Includes @preview.Count(p => p.Recovered) manually selected recovered accounts. Username ownership is unverified.</p>
+                }
                 <ul class="recipient-list">
                     @foreach (var recipient in preview)
                     {
-                        <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id</li>
+                        <li>@recipient.DisplayName @Handle(recipient) · @recipient.Id
+                            @if (recipient.Recovered) { <span class="recipient-state recovered">Recovered</span> }
+                        </li>
                     }
                 </ul>
                 <div class="audience-bar">
@@ -148,30 +169,28 @@ else
     IEnumerable<PastParticipant> History => data!.History.Where(p =>
         $"{p.Names} @{p.Login} {p.Lookup?.TelegramId}".Contains(historySearch.Trim(), StringComparison.OrdinalIgnoreCase));
     string search = "", sort = "recent", draft = "", status = "";
-    BotUser[]? preview;
+    Recipient[]? preview;
+    Recipient[] people = [];
+    AnnouncementAudience audience = new();
     string directoryStatus = "";
-    readonly HashSet<long> excluded = new();
     bool Locked => busy || preview != null;
-    int EligibleCount => data!.Users.Count(u => u.Eligible);
-    bool IsSelected(BotUser u) => u.Eligible && !excluded.Contains(u.Id);
-    BotUser[] Selected => data!.Users.Where(IsSelected).ToArray();
+    int EligibleCount => people.Count(u => u.Eligible);
+    Recipient[] Selected => people.Where(audience.Selected).ToArray();
 
-    void SelectAll() => excluded.Clear();
-    void ClearAll() => excluded.UnionWith(data!.Users.Select(u => u.Id));
-    void Toggle(BotUser u, bool include)
+    void ClearAll() => audience.Clear(people);
+    void Toggle(Recipient u, bool include)
     {
-        if (Locked || !u.Eligible) return;
-        if (include) excluded.Remove(u.Id);
-        else excluded.Add(u.Id);
+        if (!Locked) audience.Toggle(u, include);
     }
 
-    async Task ChangeState(BotUser u)
+    async Task ChangeState(Recipient u)
     {
         if (Locked) return;
         busy = true;
         try
         {
             await Directory.SetDeactivated(Auth, u.Id, !u.Deactivated);
+            if (u.Recovered) audience.Toggle(u, false);
             await Refresh();
             directoryStatus = u.Deactivated ? $"Reactivated {u.DisplayName}." : $"Deactivated {u.DisplayName}.";
         }
@@ -182,17 +201,17 @@ else
     bool busy;
     DateTime cutoff => DateTime.UtcNow.AddDays(-30);
     IEnumerable<IGrouping<string, Roster>> Events => data!.Members.GroupBy(m => m.EventId).OrderBy(g => g.First().Archived);
-    bool Known(Roster m) => data!.Users.Any(u => Same(u, m));
+    bool Known(Roster m) => data!.Users.Any(u => Same(u.Username, m));
     int Unconfirmed => data!.Members.Where(m => !Known(m)).Select(m => m.Login).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-    static bool Same(BotUser u, Roster m) => m.Login.Equals(u.Username, StringComparison.OrdinalIgnoreCase);
-    int Count(BotUser u) => data!.Members.Count(m => Same(u, m));
-    static string Handle(BotUser u) => u.Username == null ? "" : "@" + u.Username;
-    static string Stamp(DateTime time) => time.ToString("yyyy-MM-dd HH:mm");
-    IEnumerable<BotUser> Rows {
+    static bool Same(string? login, Roster m) => m.Login.Trim().TrimStart('@').Equals(login, StringComparison.OrdinalIgnoreCase);
+    int Count(Recipient u) => data!.Members.Count(m => Same(u.Username, m));
+    static string Handle(Recipient u) => u.Username == null ? "" : "@" + u.Username;
+    static string Stamp(DateTime? time) => time?.ToString("yyyy-MM-dd HH:mm") ?? "";
+    IEnumerable<Recipient> Rows {
         get {
-            var rows = data!.Users.Where(u => $"{u.DisplayName} {Handle(u)} {u.Id}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
+            var rows = people.Where(u => $"{u.DisplayName} {Handle(u)} {u.Id}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
             return sort switch {
-                "new" => rows.OrderByDescending(u => u.FirstSeen),
+                "new" => rows.OrderByDescending(u => u.User?.FirstSeen),
                 "name" => rows.OrderBy(u => u.DisplayName),
                 "events" => rows.OrderByDescending(Count),
                 _ => rows
@@ -201,11 +220,13 @@ else
     }
     static string Cell(string value) => "\"" + "'" + value.Replace("\"", "\"\"") + "\"";
     string Csv => "data:text/csv;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(
-        "Telegram ID,Name,Username,First seen UTC,Last active UTC,Events,Subscribed,Deactivated\r\n" +
-        string.Join("\r\n", Rows.Select(u => $"{u.Id},{Cell(u.DisplayName)},{Cell(u.Username ?? "")},{Stamp(u.FirstSeen)},{Stamp(u.LastSeen)},{Count(u)},{u.Subscribed},{u.Deactivated}"))));
+        "Telegram ID,Name,Username,First seen UTC,Last active UTC,Events,Subscribed,Deactivated,Source\r\n" +
+        string.Join("\r\n", Rows.Select(u => $"{u.Id},{Cell(u.DisplayName)},{Cell(u.Username ?? "")},{Stamp(u.User?.FirstSeen)},{Stamp(u.User?.LastSeen)},{Count(u)},{u.User?.Subscribed},{u.Deactivated},{(u.Recovered ? "Recovered" : "Bot chat")}"))));
     protected override Task OnInitializedAsync() => Refresh();
     async Task Refresh() {
-        if (Auth.IsAdmin) data = await Directory.Read(Auth);
+        if (!Auth.IsAdmin) return;
+        data = await Directory.Read(Auth);
+        people = Recipient.From(data);
     }
     void Preview() {
         status = "";
@@ -215,10 +236,10 @@ else
         if (busy || preview is null || !Auth.IsAdmin) return;
         busy = true;
         try {
-            var sent = await Bot.Announce(Auth, preview.Select(u => u.Id).ToArray(), draft);
+            var sent = await Bot.Announce(Auth, preview, draft);
             status = $"Delivered {sent} of {preview.Length}.";
             draft = "";
-            SelectAll();
+            audience = new();
             await Refresh();
         }
         catch { status = "Sending interrupted. Some users may have received the message."; }
