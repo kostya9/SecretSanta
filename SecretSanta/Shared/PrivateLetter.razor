@@ -12,29 +12,7 @@
     <p class="archive-flag"><span class="badge">@T["Archived"]</span></p>
 }
 
-@if (revealed && Party.GetOpponentFor(Auth.Login?.Login) is { } recipient)
-{
-    <section class="content centered reveal" data-open-letter>
-        <p class="eyebrow">@Party.Name</p>
-        <img src="img/opened.svg" class="letter" alt="" />
-        <div class="stationery" @ref="matchCard">
-            <img class="helper" alt="" src="img/santa.svg" />
-            <p>@T["BuyPresentFor"]</p>
-            <h1 @ref="title" tabindex="-1">@recipient.Name</h1>
-            <a class="link" href="https://t.me/@recipient.TelegramLogin" target="_blank" rel="noopener noreferrer">
-                @@@recipient.TelegramLogin
-            </a>
-            @if (Party.Metadata.TryGetPrice(out var limit))
-            {
-                <p>@T["GiftLimit"] · <strong>@limit.Value @limit.Currency</strong></p>
-            }
-        </div>
-        <div class="dock">
-            <button class="btn" data-hide @onclick="Hide"><Icon Name="hide" /> @T["HideMatch"]</button>
-        </div>
-    </section>
-}
-else if (ChildContent is not null)
+@if (ChildContent is not null)
 {
     @ChildContent(Open)
 }
@@ -46,9 +24,34 @@ else
         <img class="letter" src="img/sealed.svg" alt="" />
         <h1>@T["JustYou"]</h1>
         <div class="dock">
-            <button class="btn" data-open @onclick="Open"><Icon Name="lock" /> @T["OpenLetter"]</button>
+            <button class="btn" data-open aria-haspopup="dialog" @onclick="Open"><Icon Name="lock" /> @T["OpenLetter"]</button>
         </div>
     </section>
+}
+
+@if (revealed && Party.GetOpponentFor(Auth.Login?.Login) is { } recipient)
+{
+    <dialog class="private-letter" data-open-letter aria-labelledby="letter-prompt letter-recipient">
+        <div class="letter-body" role="region" aria-labelledby="letter-event" tabindex="0" autofocus>
+            <p class="eyebrow" id="letter-event">@Party.Name</p>
+            <div class="letter-art">
+                <img src="img/opened.svg" width="174" height="138" alt="" />
+                <img src="img/santa.svg" width="258" height="219" alt="" />
+            </div>
+            <div class="stationery" @ref="matchCard">
+                <p id="letter-prompt">@T["BuyPresentFor"]</p>
+                <h2 id="letter-recipient">@recipient.Name</h2>
+                <a class="link" href="https://t.me/@recipient.TelegramLogin" target="_blank" rel="noopener noreferrer">
+                    @@@recipient.TelegramLogin
+                </a>
+                @if (Party.Metadata.TryGetPrice(out var limit))
+                {
+                    <p>@T["GiftLimit"] · <strong>@limit.Value @limit.Currency</strong></p>
+                }
+            </div>
+        </div>
+        <button class="btn" data-hide @onclick="Hide"><Icon Name="hide" /> @T["HideMatch"]</button>
+    </dialog>
 }
 
 @code {
@@ -56,39 +59,29 @@ else
     [Parameter] public RenderFragment<Action>? ChildContent { get; set; }
 
     private bool revealed;
-    private bool focus;
-    private ElementReference title, matchCard;
+    private bool opening;
+    private ElementReference matchCard;
     private readonly CancellationTokenSource lifetime = new();
 
     private void Open()
     {
-        revealed = true;
-        focus = true;
+        if (revealed) return;
+        revealed = opening = true;
         StateHasChanged();
     }
 
-    private void Hide()
-    {
-        revealed = false;
-        focus = true;
-    }
+    private void Hide() => revealed = opening = false;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!focus) return;
-        focus = false;
-        if (!revealed)
-        {
-            await Js.InvokeVoidAsync("focusLetterButton");
-            return;
-        }
+        if (!opening) return;
+        opening = false;
 
         // Sealed links, server prerenders and background tabs do not count as views.
         var viewer = Auth.Id;
         try
         {
-            await title.FocusAsync();
-            var visible = await Js.InvokeAsync<bool>("waitForMatchCard", lifetime.Token, matchCard);
+            var visible = await Js.InvokeAsync<bool>("showPrivateLetter", lifetime.Token, matchCard);
             if (visible && revealed && !lifetime.IsCancellationRequested && Auth.Id == viewer)
                 await Links.RecordView(Auth, Party.Uid);
         }

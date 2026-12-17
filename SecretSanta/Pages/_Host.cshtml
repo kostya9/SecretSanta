@@ -34,8 +34,18 @@
 </div>
 
 <script>
-    function waitForMatchCard(card) {
-        if (!card?.isConnected) return false;
+    function showPrivateLetter(card) {
+        const dialog = card?.closest('[data-open-letter]');
+        if (!dialog?.isConnected || dialog.hidden) return false;
+        if (document.hidden) {
+            sealLetter();
+            return false;
+        }
+        dialog.oncancel = event => {
+            event.preventDefault();
+            sealLetter();
+        };
+        dialog.showModal();
         return new Promise(resolve => {
             let inView = false;
             let timer;
@@ -44,7 +54,7 @@
                 check();
             }, { threshold: .5 });
             const removal = new MutationObserver(() => {
-                if (!card.isConnected) finish(false);
+                if (!card.isConnected || !dialog.open) finish(false);
             });
             function finish(viewed) {
                 clearTimeout(timer);
@@ -57,12 +67,13 @@
                 clearTimeout(timer);
                 if (inView && document.visibilityState === 'visible') {
                     timer = setTimeout(() => {
-                        if (card.isConnected && inView && document.visibilityState === 'visible') finish(true);
+                        if (dialog.open && card.isConnected && inView && document.visibilityState === 'visible') finish(true);
                     }, 500);
                 }
             }
             viewport.observe(card);
             removal.observe(document.body, { childList: true, subtree: true });
+            removal.observe(dialog, { attributes: true, attributeFilter: ['open'] });
             document.addEventListener('visibilitychange', check);
         });
     }
@@ -89,6 +100,19 @@
     window.addEventListener('storage', e => {
         if (e.key === 'santa-session-changed') location.reload();
     });
+    function dismissAccount(event) {
+        const menu = document.querySelector('.account[open]');
+        if (menu && !menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener('pointerdown', dismissAccount);
+    document.addEventListener('focusin', dismissAccount);
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        const menu = document.querySelector('.account[open]');
+        if (!menu) return;
+        menu.open = false;
+        menu.querySelector('summary').focus({preventScroll: true});
+    });
     function showRecipientDialog(dialog) {
         if (!dialog?.isConnected) return;
         if (!dialog.open) {
@@ -113,22 +137,17 @@
         const top = Math.min(needed, room);
         if (top > 0) window.scrollBy({ top, behavior: 'smooth' });
     }, true);
-    function focusLetterButton() {
-        document.querySelector('[data-open]')?.focus();
-    }
     // Conceal the letter locally even when the Blazor connection is slow.
     function sealLetter() {
-        const letter = document.querySelector('[data-open-letter]');
-        if (letter) {
-            letter.hidden = true;
-            letter.querySelector('[data-hide]').click();
-        }
+        document.querySelector('[data-open-letter]:not([hidden]) [data-hide]')?.click();
     }
     document.addEventListener('click', event => {
         const letter = event.target.closest('[data-hide]')?.closest('[data-open-letter]');
-        if (letter) letter.hidden = true;
+        if (!letter) return;
+        letter.close();
+        letter.hidden = true;
+        document.querySelector('[data-open]')?.focus({preventScroll: true});
     }, true);
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') sealLetter(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) sealLetter(); });
     window.addEventListener('pagehide', sealLetter);
     window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

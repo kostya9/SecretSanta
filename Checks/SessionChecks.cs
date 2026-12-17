@@ -59,6 +59,8 @@ static class SessionChecks
             Assert(WebUtility.HtmlDecode(await client.GetStringAsync(party.EventPath)).Contains("зі списку гостей"));
             Assert(!WebUtility.HtmlDecode(await client.GetStringAsync("/NewEvent")).Contains("зі списку гостей"));
             client.DefaultRequestHeaders.Remove("Accept-Language");
+            Assert(anonymousMatch.Contains("class=\"locale\"") && !anonymousMatch.Contains("account-toggle")
+                && !anonymousMatch.Contains("#account"));
             Assert(page.Contains("id=\"telegram-login\"") && !page.Contains("Announcement recipients") && !page.Contains("botinvite/"));
             var csrfCookie = guest.Headers.GetValues("Set-Cookie").Single(s => s.Contains("Antiforgery")).Split(';')[0];
             client.DefaultRequestHeaders.Add("Cookie", csrfCookie);
@@ -75,6 +77,7 @@ static class SessionChecks
             var adminPage = await client.GetStringAsync("/admin");
             Assert(adminPage.Contains("<summary>Chat details</summary>") && !adminPage.Contains("Search keeps your selections.")
                 && !adminPage.Contains("Grouped by event username.") && !adminPage.Contains("currently logged in as"));
+            Assert(adminPage.Contains("account-toggle") && adminPage.Contains("class=\"admin-link"));
             Assert(adminPage.Contains(BotWrapper.InviteUrl) && adminPage.Contains("Invite in Telegram"));
             Assert(adminPage.Contains("Announcement recipients") && adminPage.Contains("1 of 2 eligible selected"));
             Assert(adminPage.Contains("1 recovered") && adminPage.Contains("0 manually selected")
@@ -160,6 +163,9 @@ static class SessionChecks
             var inaccessible = await client.GetStringAsync($"/{party.Uid}/WhoAmISecretSantaFor");
             Assert(!Regex.IsMatch(inaccessible, "<button[^>]* data-open") && !inaccessible.Contains("Past gathering") && !inaccessible.Contains("previous_guest"));
             var owned = await client.GetStringAsync($"/{other.Uid}/selected");
+            Assert(owned.Contains("account-toggle") && !owned.Contains("admin-link") && !owned.Contains("#account"));
+            Assert(Regex.IsMatch(owned, @"<details class=""account"".*?class=""languages"".*?class=""logout"".*?</details>",
+                RegexOptions.Singleline));
             var outsider = await client.GetStringAsync(party.MatchPath);
             Assert(!Regex.IsMatch(outsider, "<button[^>]* data-open") && !outsider.Contains("previous_guest") && !outsider.Contains(party.Name));
             var sealedPage = await client.GetStringAsync(other.MatchPath);
@@ -281,7 +287,7 @@ static class SessionChecks
             Assert(!letter.Contains("Privacy") && !letter.Contains("the time you first open"));
             Assert(!letter.Contains("Got a moment to yourself"));
             Assert(letter.Contains("img/sealed.svg") && Regex.IsMatch(letter, "<button[^>]* data-open") && !letter.Contains("match-status-list"));
-            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<section[^>]* data-open-letter") && !letter.Contains("img/opened.svg"));
+            Assert(!letter.Contains("previous_guest") && !Regex.IsMatch(letter, "<[^>]+ data-open-letter") && !letter.Contains("img/opened.svg"));
         }
         var initial = await links.Preview(admin, party.Uid, false);
         Assert(initial.All(p => p.ViewedAt == null && p.AttemptedAt == null));

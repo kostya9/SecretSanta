@@ -4,12 +4,10 @@
 @inject AuthenticationStateProvider Authentication
 @inject BotDirectory Directory
 @inject Persistence Persistence
-@inject IJSRuntime Js
 @using SecretSanta.Domain.State
 @using Microsoft.Extensions.Localization
 @inject TelegramAuth Auth
 @inject UserSantaEvents SantaEvents
-@inject NavigationManager Navigation
 @inject IStringLocalizer Localizer
 @implements IDisposable
 
@@ -43,17 +41,8 @@
     </Router>
 </LayoutView>
 
-<footer id="account" tabindex="-1">
-    @if (Auth.IsLoggedIn)
-    {
-        <div class="cluster">
-            <b>@@@Auth.Login!.Login</b>
-            <button class="link" @onclick="LogOut">@Localizer["LogOut"]</button>
-        </div>
-    }
+<footer>
     <div class="cluster">
-        <button class="link" lang="uk" @onclick='() => SetLocalization("uk")'>Українська</button>
-        <button class="link" lang="en" @onclick='() => SetLocalization("en")'>English</button>
         <a class="link" href="https://github.com/kostya9/SecretSanta" target="_blank" rel="noopener">GitHub</a>
         @if (Auth.IsLoggedIn)
         {
@@ -89,15 +78,4 @@
     {
         Auth.AuthChanged -= OnAuthChanged;
     }
-
-    private void SetLocalization(string localization)
-    {
-        var uri = new Uri(Navigation.Uri)
-            .GetComponents(UriComponents.PathAndQuery, UriFormat.Unescaped);
-        var uriEscaped = Uri.EscapeDataString(uri);
-        var cultureEscaped = Uri.EscapeDataString(localization);
-        Navigation.NavigateTo($"localization?culture={cultureEscaped}&redirectUri={uriEscaped}", forceLoad: true);
-    }
-
-    private async Task LogOut() => await Js.InvokeVoidAsync("updateSession", "/auth/logout");
 }
